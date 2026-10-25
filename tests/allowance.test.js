@@ -714,4 +714,19 @@ test('설명 문단 대신 ⓘ 툴팁 — 2·3 절 제목·필수/선택 항목�
   assert.ok(A.card(P, plan, 1, U.budgetRows(P, plan, 1, st2), st2, {}).includes('data-al-disclosure="settings" open><summary>'), '펼친 상태는 ui.settings');
 });
 
+test('카드 — 계획이 없어도 rERP 등록 지급계획(이 기간)이 있으면 그 참여율로 셈한다(id 는 erp:이름, 카드에 안내 한 줄) — 2026-10-23 "참여연구원이 보이질 않아"', () => {
+  const REC = [
+    { EMP_NM: '문창재', ROLE_NM: '참여연구원', PAY_LIMT_AMT: '5823000', PAY_AMT: '1165000', PART_RT: '20.01', PLAN_YM_FROM: '202604', PLAN_YM_TO: '202611', NCNT: '8', REQ_CNT: '9', SEQ_NO: '2' },
+    { EMP_NM: '문창재', ROLE_NM: '참여연구원', PAY_LIMT_AMT: '5823000', PAY_AMT: '1159000', PART_RT: '19.91', PLAN_YM_FROM: '202612', PLAN_YM_TO: '202612', NCNT: '1', REQ_CNT: '9', SEQ_NO: '2' },
+    { EMP_NM: '김거화', ROLE_NM: '과제책임자', PAY_LIMT_AMT: '8480000', PAY_AMT: '2328000', PART_RT: '27.46', PLAN_YM_FROM: '202604', PLAN_YM_TO: '202611', NCNT: '8', REQ_CNT: '9', SEQ_NO: '1' },
+  ];
+  const st = mk({ staffPlans: {}, staffRows: { [P.prjNo]: { at: 1, rows: S.rowsOfErp(REC), others: {} } } });
+  const br = U.budgetRows(P, null, 1, st);
+  const c = A.ctxOf(P, null, 1, br, st, {});
+  assert.ok(c.staff && c.staff.erpOnly && c.res.n === 2 && c.staff.people.every((q) => q.id === `erp:${S.nameKeyOf(q.name)}`), 'rERP 등록 두 사람 — 이름 기준 id');
+  const html = A.card(P, null, 1, br, st, {});
+  assert.ok(html.includes('2명 · 집행 가능액') && html.includes('rERP 등록 지급계획</b>(이 기간)의 참여율로 셈합니다') && html.includes('krext-al-t1') && !html.includes('disabled>DOCX 내려받기'), '카드: 안내 한 줄 · 별지 1 · DOCX 켜짐');
+  assert.ok(!A.card(P, null, 1, br, mk({ staffPlans: {} }), {}).includes('krext-al-t1'), 'rERP 조회 전이면 전처럼 계획 없음 안내만');
+});
+
 console.log(`\n${n} passed, ${failed} failed`);

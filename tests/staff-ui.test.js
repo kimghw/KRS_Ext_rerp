@@ -405,7 +405,7 @@ test('계획이 없는 패널 카드 — rERP 등록 지급계획(이 기간)을
   assert.ok(html.includes('>연구자 2명 · 행정 1명</span>') && html.includes('계획이 아직 없어 rERP 등록 지급계획(이 기간)을 보입니다 — 계획은 <b>참여연구원 변경</b>에서 세웁니다') && html.includes('<table class="krext-cards krext-st-table krext-st-view">') && html.includes('title="과제책임자">책임</td>') && html.includes('>10,479</td>') && !html.includes('krext-st-erp'), '머리 · 안내 · 보기 표(rERP 등록 줄은 계획일 때만)');
   assert.ok(!html.includes('<span class="krext-badge">') && !html.includes('참여연구원 계획 합'), '계획은 아니므로 연차 칩 배지·예산 메모 없음');
   const tab = U.section(d, {}, st, '', TAB);
-  assert.ok(/>행정 1명( · 예산 [\d,]+천원)?<\/span>/.test(tab) && tab.includes('1차년도 인건비 계획이 아직 없습니다. <b>계획 관리 → rERP 현재로</b> 를 누르면') && !tab.includes('krext-st-view') && tab.includes('data-act="st-init-erp"'), '탭: 계획 관리 경로 안내와 편집 단추, rERP 표는 보이지 않음');
+  assert.ok(/>연구자 2명 · 행정 1명( · 예산 [\d,]+천원)?<\/span>/.test(tab) && tab.includes('1차년도 인건비 계획이 아직 없습니다. <b>계획 관리 → rERP 현재로</b> 를 누르면') && tab.includes('<table class="krext-cards krext-st-table krext-st-view">') && tab.includes('>10,479</td>') && tab.includes('data-act="st-init-erp"'), '탭: 계획 관리 경로 안내와 편집 단추, 안내 아래 rERP 등록 지급계획 보기 표(2026-10-23 "참여연구원이 보이질 않아")');
   withStaffActions(st, ({ click }) => {
     const prior = Object.getOwnPropertyDescriptor(globalThis, 'navigator'); let copied = '';   // Node 21+ 의 navigator 는 setter 없는 getter — defineProperty 로 바꾼다
     Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: (t) => { copied = t; return { then(ok) { ok(); } }; } } }, configurable: true, writable: true });

@@ -433,6 +433,7 @@
     $('rndUrl').value = s.rndUrl || '';
     $('rndAutoLogin').checked = s.rndAutoLogin !== false;
     $('prjPicker').checked = s.prjPicker !== false;
+    $('hidePwChange').checked = s.hidePwChange !== false;
     const pl = Object.assign({}, S.DEFAULTS.plus, s.plus || {});   // 공유 (Plus) — 과제별 공유 폴더 (SharePoint/OneDrive)
     $('plusEnabled').checked = !!pl.enabled;
     savedFolder = String(pl.folder || '').trim();   // 밑폴더 주소 — 비면 내 OneDrive 의 문서/업무/shared (백그라운드 KRX_SP.resolveMyFolder)
@@ -557,6 +558,7 @@
       rndUrl: $('rndUrl').value.trim() || S.DEFAULTS.rndUrl,
       rndAutoLogin: $('rndAutoLogin').checked,
       prjPicker: $('prjPicker').checked,
+      hidePwChange: $('hidePwChange').checked,
       plus: {   // 공유 (Plus) — driveHost 는 칸이 없어 저장하지 않음 (lib/settings.js 가 기본값으로 채움)
         enabled: $('plusEnabled').checked,
         folder: $('plusFolder').value.trim(),   // '' = 내 OneDrive 의 문서/업무/shared (밑폴더)
