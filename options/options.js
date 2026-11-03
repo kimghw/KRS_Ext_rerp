@@ -476,6 +476,7 @@
     $('chMeetingPlace').value = ch.meetingPlace == null ? (S.DEFAULTS.claimHelper.meetingPlace || '') : ch.meetingPlace;
     $('chDragDrop').checked = ch.dragDrop !== false;
     $('chQuickPicks').value = (Array.isArray(ch.quickPicks) ? ch.quickPicks : []).join('\n');
+    $('chExpenseUses').value = (Array.isArray(ch.expenseUses) ? ch.expenseUses : []).join('\n');   // 지출 내용=청구종류 (2026-11-04)
     $('chAttachKinds').value = (Array.isArray(ch.attachKinds) ? ch.attachKinds : (S.DEFAULTS.claimHelper.attachKinds || [])).join('\n');
     toggleClaimBox();
     const h = Object.assign({}, S.DEFAULTS.hr, s.hr || {});
@@ -577,6 +578,8 @@
         meetingPlace: $('chMeetingPlace').value.trim(),
         dragDrop: $('chDragDrop').checked,
         quickPicks: $('chQuickPicks').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
+        expenseUses: $('chExpenseUses').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),   // 지출 내용=청구종류 (패널 청구 준비의 지출 내용 select · Claude 자동 분류의 용도)
+        picksRev: S.PICKS_REV,   // 이 목록은 지금 기본 목록 개정까지 본 것 — 사용자가 지운 새 기본 항목(예: 연구인력 지원비)을 migrate 가 다시 넣지 않게 (lib/settings.js)
         attachKinds: $('chAttachKinds').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
       },
       hr: {

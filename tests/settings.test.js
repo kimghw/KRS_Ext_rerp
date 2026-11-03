@@ -119,4 +119,25 @@ test('MIG-09 rndUrl — 이전 기본값(레이아웃 GET, ERP 자체 비밀번�
   for (const old of ['https://rnd.krs.co.kr/rderp_layoutMain.act', ' http://rnd.krs.co.kr/rderp_layoutMain.act/ ']) assert.strictEqual(S.fromStored({ rndUrl: old }).rndUrl, SSO, old);
   for (const mine of ['https://rnd.krs.co.kr/rderp_layoutMain.act#krext=x', 'https://rnd.krs.co.kr/rmain_0002_01.act']) assert.strictEqual(S.fromStored({ rndUrl: mine }).rndUrl, mine, mine);
 });
+test('MIG-10 quickPicks — picksRev 없는 옛 목록에 연구인력 지원비를 기타비용 앞(없으면 끝)에 넣고 번호를 적음, 이미 있거나 picksRev 1 이면 그대로, DEFAULTS 는 안 바뀜', () => {
+  const LINE = '연구인력 지원비=연구인력 지원비';
+  const DEF = S.DEFAULTS.claimHelper.quickPicks.slice();
+  assert.ok(DEF.includes(LINE) && DEF.indexOf(LINE) === DEF.length - 2, '기본 목록: 기타비용 바로 앞');
+  assert.ok(!('picksRev' in S.DEFAULTS.claimHelper), 'DEFAULTS 에는 picksRev 없음');
+  const OLD = DEF.filter((l) => l !== LINE);   // 0.7.2 ~ 2026-11-03 의 기본 8줄
+  let s = S.fromStored({ claimHelper: { quickPicks: OLD.slice() } });
+  assert.deepStrictEqual(s.claimHelper.quickPicks, DEF); assert.strictEqual(s.claimHelper.picksRev, S.PICKS_REV);
+  s = S.fromStored({ claimHelper: { quickPicks: ['회의비=회의비=17', '내 항목'] } });   // 기타비용 없음 → 끝에 (식사비·다과비는 MIG-06)
+  assert.deepStrictEqual(s.claimHelper.quickPicks, ['회의비=회의비=17', '식사비=회의비=17=식비', '다과비=회의비=17=다과', '내 항목', LINE]);
+  s = S.fromStored({ claimHelper: { quickPicks: ['교육=연구인력지원비', '기타=기타비용'] } });   // 이미 연구인력 항목(띄어쓰기 무시)
+  assert.deepStrictEqual(s.claimHelper.quickPicks, ['교육=연구인력지원비', '기타=기타비용']);
+  s = S.fromStored({ claimHelper: { quickPicks: OLD.slice(), picksRev: 1 } });   // 설정 페이지에서 지운 뒤 저장한 것
+  assert.deepStrictEqual(s.claimHelper.quickPicks, OLD);
+  s = S.fromStored({});
+  assert.deepStrictEqual(s.claimHelper.quickPicks, DEF); assert.strictEqual(s.claimHelper.picksRev, S.PICKS_REV);
+  assert.notStrictEqual(s.claimHelper, S.DEFAULTS.claimHelper);
+  assert.deepStrictEqual(S.DEFAULTS.claimHelper.quickPicks, DEF); assert.ok(!('picksRev' in S.DEFAULTS.claimHelper), 'migrate 가 DEFAULTS 를 바꾸지 않음');
+  const stored = { claimHelper: { quickPicks: OLD.slice() } }; S.fromStored(stored);
+  assert.deepStrictEqual(stored.claimHelper.quickPicks, OLD, '저장분 배열을 바꾸지 않음');
+});
 console.log(`\n${n} passed${failed ? `, ${failed} failed` : ''}`);

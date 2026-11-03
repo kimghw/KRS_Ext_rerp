@@ -1569,6 +1569,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'invalidate': await chrome.storage.local.remove(CACHE_KEY); return { ok: true };
       // 청구 준비 (lib/prep.js 패널 ↔ lib/prep-store.js ↔ content/rnd-claim.js 청구서)
       case 'prepSetType': { const entry = await KRX_PREP_STORE.setType(String(msg.key || ''), msg.meta || {}, msg.value); KRX_PREP_AI.remember(entry); return { ok: true, entry }; }   // 사용자가 고른 청구종류는 Claude 자동 분류의 예로도 남김
+      case 'prepSetUse': { const entry = await KRX_PREP_STORE.setUse(String(msg.key || ''), msg.meta || {}, msg.value, msg.typeValue); if (msg.typeValue) KRX_PREP_AI.remember(entry); return { ok: true, entry }; }   // 지출 내용 → 그 청구종류(패널이 설정 expenseUses 로 정해 보냄, 2026-11-04)
       case 'prepSetPtcl': return { ok: true, entry: await KRX_PREP_STORE.setPtcl(String(msg.key || ''), msg.meta || {}, msg.value) };   // 청구내역(적요) 글
       case 'prepSetAttendees': return { ok: true, entry: await KRX_PREP_STORE.setAttendees(String(msg.key || ''), msg.meta || {}, msg.attendees || {}) };   // 회의록 참석자 카드 (식사비)
       case 'prepSetMinutes': return { ok: true, entry: await KRX_PREP_STORE.setMinutes(String(msg.key || ''), msg.meta || {}, msg.minutes || {}) };   // 회의록 카드의 회의 내용
