@@ -50,6 +50,7 @@
     const act = btn.dataset.act;
     if (act === 'refresh') { ev.preventDefault(); load(true); }
     else if (act === 'settings') { ev.preventDefault(); chrome.runtime.openOptionsPage(); }
+    else if (act === 'downloads') { ev.preventDefault(); openDownloads(); }   // 제목 줄 다운로드 폴더 아이콘(사이드 패널·팝업 창·탭) — Chrome 기본 다운로드 폴더를 탐색기로 (2026-11-03 사용자 "'다운로드' 폴더를 열수 있는 아이콘을 사이드패널 상단에 추가")
     else if (act === 'plus') { ev.preventDefault(); togglePlus(); }   // 제목 줄 구름 — 공유 (Plus) 켜기/끄기 (아래 togglePlus, 2026-10-26)
     else if (act === 'git') { ev.preventDefault(); const m = self.KRX_GIT && KRX_GIT.act(state); if (m) chrome.runtime.sendMessage(m).catch(() => {}); }   // 제목 줄 업데이트 단추(lib/gitsync.js): 새 커밋이면 받기(gitPull) · 받은 뒤 ↻ 면 확장 다시 불러오기(gitReload) · 그 밖에는 다시 확인(gitCheck) (2026-10-23)
     else if (act === 'llm-prompt') { ev.preventDefault(); KRX_RENDER.copyLlmPrompt(btn, state, window.KRX_TAB ? '브라우저 탭 제목 줄' : window.KRX_SIDE ? '사이드 패널 제목 줄' : '툴바 팝업 제목 줄').catch(() => {}); }   // 제목 줄 B(브릿지) 아이콘(Help 서버가 없을 때만) → 연결 지침(lib/help-setup.js 의 설정 프롬프트)을 클립보드에, 잠깐 ✓ (2026-10-23 사용자 "B를 클릭하면 연결 지침을 복사하게 해줘")
@@ -65,6 +66,13 @@
   // 제목 줄 "사이드 패널로 열기"(팝업 창에만): 같은 문서를 이 창의 사이드 패널로 열고 팝업은 닫는다. 사용자 클릭 안에서 불러야 하므로 여기서 바로 연다. 아이콘 클릭이 팝업을 열지 사이드 패널을 열지는 설정 actionPopup (background.js applySidePanel, 기본 사이드 패널)
   if (self.KRX_PREP_CHAT) KRX_PREP_CHAT.bind(host, state, draw);   // 청구 준비 줄 💬: 그 거래 밑에 찾는 방법 익히기 채팅 (popup/prep-chat.js — Help 서버 /ask, 설정 페이지와 같은 storage.local.fetchChat)
   if (state.sidePanel) KRX_CAP.bind(host, state, draw, prepApi);   // 청구 준비 줄의 화면 캡처(화면 전체·영역 선택): 왼쪽 탭을 찍어 첨부 파일로 (popup/capture.js, 사이드 패널만)
+  // 다운로드 폴더 열기: chrome.downloads.showDefaultFolder(manifest "downloads" 권한)가 OS 파일 탐색기로 기본 다운로드 폴더를 연다. API 가 없으면(권한 없이 올린 옛 확장) chrome://downloads 탭으로
+  function openDownloads() {
+    try {
+      if (chrome.downloads && chrome.downloads.showDefaultFolder) { chrome.downloads.showDefaultFolder(); return; }
+    } catch (e) {}
+    chrome.tabs.create({ url: 'chrome://downloads' }).catch(() => {});
+  }
   async function openSidePanel() {
     try {
       const w = await chrome.windows.getCurrent();
