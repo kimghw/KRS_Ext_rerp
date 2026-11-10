@@ -138,10 +138,15 @@ const K = KRX_GIT;
 const reset = () => { store = {}; sets = 0; replies = []; calls = []; listeners = []; };
 const URL0 = 'http://127.0.0.1:8106';
 
-test('확장: 상태가 없거나 서버가 없거나 GitHub 과 같으면 단추가 없다 — 새 커밋이 있을 때만 보인다', () => {
+test('확장: 상태가 없거나 서버가 닿지 않으면 단추가 없고, 닿으면 늘 보인다 — 같으면 그냥 로고, 확인 실패는 흐림 (workspace 와 같게)', () => {
   assert.strictEqual(K.button({}), ''); assert.strictEqual(K.button({ git: null }), '');
-  assert.strictEqual(K.button({ git: { ok: false, error: '연결 안 됨' } }), '');
-  assert.strictEqual(K.button({ git: { ok: true, behind: 0, ahead: 0 } }), '');
+  assert.strictEqual(K.button({ git: { ok: false, unreachable: true, error: '연결 안 됨' } }), '');
+  const err = K.button({ git: { ok: false, error: 'git 이 없습니다' } });
+  assert.ok(err.includes('krext-git-error') && err.includes('GitHub 확인 실패 — git 이 없습니다'), err);
+  const same = { git: { ok: true, behind: 0, ahead: 0, upstream: 'origin/main' } };
+  assert.ok(K.button(same).includes('krext-git-same') && !K.button(same).includes('krext-git-count') && K.button(same).includes('같습니다'), K.button(same));
+  assert.deepStrictEqual(K.act(same), { type: 'gitCheck', force: true });
+  assert.strictEqual(K.notice(same), '');
   assert.strictEqual(K.view({ ok: true, behind: 0, ahead: 2, upstream: 'origin/main' }).mode, 'same');
   const h = K.button({ git: { ok: true, behind: 3, ahead: 0, upstream: 'origin/main', commits: [{ hash: 'abc1234', subject: '패널 고침' }], dirty: 1, overlap: [] } });
   assert.ok(h.includes('data-act="git"') && h.includes('krext-git-new') && h.includes('<span class="krext-git-count">3</span>'), h);
@@ -156,9 +161,12 @@ test('확장: 겹침·갈라짐은 흐린 단추(누르면 다시 확인), 받�
   const div = { git: { ok: true, behind: 1, ahead: 1, upstream: 'origin/main', commits: [] } };
   assert.strictEqual(K.view(div.git).mode, 'diverged'); assert.deepStrictEqual(K.act(div), { type: 'gitCheck', force: true });
   const busy = { git: { ok: true, behind: 1, busy: 'pull' } };
-  assert.strictEqual(K.view(busy.git).mode, 'busy'); assert.ok(K.button(busy).includes('disabled') && K.button(busy).includes('krext-spin')); assert.strictEqual(K.act(busy), null);
+  assert.strictEqual(K.view(busy.git).mode, 'busy'); assert.ok(K.button(busy).includes('disabled') && K.button(busy).includes('krext-git-busy')); assert.strictEqual(K.act(busy), null);
+  assert.strictEqual(K.view({ ok: true, busy: 'check' }).title, 'GitHub 새 커밋 확인 중…');
   const rl = { git: { ok: true, reload: true, reloadText: 'GitHub 에서 커밋 2개를 받았습니다(a → b, 파일 3개)' } };
-  assert.strictEqual(K.view(rl.git).mode, 'reload'); assert.ok(K.button(rl).includes('krext-git-reload') && K.button(rl).includes('받았습니다')); assert.deepStrictEqual(K.act(rl), { type: 'gitReload' });
+  assert.strictEqual(K.view(rl.git).mode, 'reload'); assert.ok(K.button(rl).includes('krext-git-reload') && K.button(rl).includes('받았습니다') && K.button(rl).includes('<span class="krext-git-count">↻</span>')); assert.deepStrictEqual(K.act(rl), { type: 'gitReload' });
+  const note = K.notice(rl);
+  assert.ok(note.includes('krext-git-note') && note.includes('data-act="git"') && note.includes('확장 새로고침') && note.includes('커밋 2개를 받았습니다'), note);
   assert.deepStrictEqual(K.act({ git: { ok: true, behind: 2, ahead: 0, commits: [], overlap: [] } }), { type: 'gitPull' });
   assert.strictEqual(K.view({ ok: false, reload: true }).mode, 'reload', '서버가 끊겨도 받은 것의 ↻ 는 남는다');
 });
@@ -181,11 +189,18 @@ test('확장(백그라운드): 확인은 GET /git 을 상태로 바꿔 저장하
   const again = await K.check(URL0, false);
   assert.strictEqual(calls.length, 1, '10분 안이면 다시 묻지 않음'); assert.strictEqual(again, st);
   replies = [{ ok: true, branch: 'main', upstream: 'origin/main', ahead: 0, behind: 2, commits: [{ hash: 'abc1234', subject: '하나' }, { hash: 'def5678', subject: '둘' }], dirty: 0, overlap: [], fetchedAt: 9 }];
+  const seen = [];
+  listeners.push((ch) => { if (ch.gitStatus) seen.push(ch.gitStatus.newValue.busy); });
   await K.check(URL0, true);
-  assert.strictEqual(calls[1].url, `${URL0}/git?fetch=1`); assert.strictEqual(sets, 1, '모양이 같으면(시각·fetchedAt 만 다름) 저장소는 그대로');
+  assert.strictEqual(calls[1].url, `${URL0}/git?fetch=1`); assert.deepStrictEqual(seen, ['check', ''], '누른 확인은 확인 중(busy check)을 저장했다가 결과로');
+  await K.check(URL0, false);   // 10분 안 · 결과가 같으면 저장소는 그대로
+  assert.strictEqual(sets, 3);
   replies = ['down'];
   const off = await K.check(URL0, true);
-  assert.strictEqual(off.ok, false); assert.ok(/연결할 수 없습니다/.test(off.error)); assert.strictEqual(sets, 2); assert.strictEqual(K.button({ git: store.gitStatus }), '');
+  assert.strictEqual(off.ok, false); assert.strictEqual(off.unreachable, true); assert.ok(/연결할 수 없습니다/.test(off.error)); assert.strictEqual(K.button({ git: store.gitStatus }), '');
+  replies = [{ ok: false, error: 'git 이 없습니다' }];
+  const bad = await K.check(URL0, true);
+  assert.deepStrictEqual([bad.ok, !!bad.unreachable, K.view(bad).mode], [false, false, 'error'], '서버가 답한 실패는 흐린 단추로 남는다');
 });
 test('확장(백그라운드): 서버가 없거나 이전 버전이면 offline 이 상태를 비운다 — 받은 것의 ↻ 표시는 남긴다', async () => {
   const o = await K.offline(URL0, '이전 버전 Help 서버');

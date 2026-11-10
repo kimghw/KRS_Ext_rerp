@@ -16,7 +16,9 @@ globalThis.chrome = { storage: { local: {
   set: async (o) => { for (const [k, v] of Object.entries(o)) store[k] = JSON.parse(JSON.stringify(v)); },
 } } };
 let settings = null;
-globalThis.KRX_SETTINGS = { DEFAULTS: { claimHelper: { attachKinds: ['거래명세서', '교육내용', '수료증'] } }, load: async () => settings };
+require(path.join(root, 'lib/settings.js'));
+const attachKindsFor = KRX_SETTINGS.attachKindsFor;   // 진짜 것 (첨부 파일 종류 = 늘 보이는 종류 + 지출 내용의 서류)
+globalThis.KRX_SETTINGS = { DEFAULTS: { claimHelper: { attachKinds: ['거래명세서', '교육내용', '수료증'] } }, load: async () => settings, attachKindsFor };
 const calls = [];
 let reply = null, healthReply = null;
 const apiCalls = [];   // Claude API (api.anthropic.com) 로 간 요청 { url, method, headers, body }

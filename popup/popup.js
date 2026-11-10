@@ -11,6 +11,7 @@
   try { const l = await chrome.storage.local.get(['cache', 'panelView', 'panelSection']); state.data = l.cache || null; state.view = l.panelView === 'card' ? 'card' : 'project'; state.section = KRX_RENDER.secOf(l.panelSection); } catch (e) {}   // 카드미청구 · 과제집행비율 · 연구내용
   try { state.plans = await KRX_PLAN.load(); } catch (e) {}
   try { state.payPlans = await KRX_PAY.load(); } catch (e) {}   // 받기 예정 연구수당 (lib/pay.js)
+  try { state.payRaise = await KRX_PAY.loadRaise(); } catch (e) {}   // 임금 인상 가정(정률·정액 — lib/pay.js payRaise, 2026-11-06)
   try { state.partPlans = await KRX_PART.load(); } catch (e) {}   // 예비 참여율(참여 계획) (lib/part.js)
   try { state.prep = await KRX_PREP.load(); } catch (e) {}        // 청구 준비: 거래별 청구종류·첨부 파일 (lib/prep.js)
   try { state.research = await KRX_RESEARCH.load(); } catch (e) {}   // 연구개발계획서(연구내용) 참조 — 패널의 연구내용 탭 (lib/research.js, render.js researchSection)
@@ -51,6 +52,7 @@
     if (act === 'refresh') { ev.preventDefault(); load(true); }
     else if (act === 'settings') { ev.preventDefault(); chrome.runtime.openOptionsPage(); }
     else if (act === 'downloads') { ev.preventDefault(); openDownloads(); }   // 제목 줄 다운로드 폴더 아이콘(사이드 패널·팝업 창·탭) — Chrome 기본 다운로드 폴더를 탐색기로 (2026-11-03 사용자 "'다운로드' 폴더를 열수 있는 아이콘을 사이드패널 상단에 추가")
+    else if (act === 'teams-notes') { ev.preventDefault(); chrome.tabs.query({ active: true, currentWindow: true }).then(([cur]) => chrome.tabs.create({ url: 'https://teams.cloud.microsoft/#/l/chat/48:notes/conversations', ...(cur ? { index: cur.index + 1, openerTabId: cur.id } : {}) })).catch(() => {}); }   // 제목 줄 Teams 로고 — 지금 탭 바로 옆에 Teams (나) 나와의 채팅 (kr_ext_workspace 와 같은 주소, 설정 teamsNotes, 2026-11-05 사용자 "worksapce 처럼 팀즈 아이콘 넣어줘"). 새 도메인으로 바로 — 옛 주소 teams.microsoft.com/_#/… 는 앱이 두 번 떠서 2초쯤 더 걸림 (2026-11-10 사용자 "workspace, rerp 모두 수정해줘")
     else if (act === 'plus') { ev.preventDefault(); togglePlus(); }   // 제목 줄 구름 — 공유 (Plus) 켜기/끄기 (아래 togglePlus, 2026-10-26)
     else if (act === 'git') { ev.preventDefault(); const m = self.KRX_GIT && KRX_GIT.act(state); if (m) chrome.runtime.sendMessage(m).catch(() => {}); }   // 제목 줄 업데이트 단추(lib/gitsync.js): 새 커밋이면 받기(gitPull) · 받은 뒤 ↻ 면 확장 다시 불러오기(gitReload) · 그 밖에는 다시 확인(gitCheck) (2026-10-23)
     else if (act === 'llm-prompt') { ev.preventDefault(); KRX_RENDER.copyLlmPrompt(btn, state, window.KRX_TAB ? '브라우저 탭 제목 줄' : window.KRX_SIDE ? '사이드 패널 제목 줄' : '툴바 팝업 제목 줄').catch(() => {}); }   // 제목 줄 B(브릿지) 아이콘(Help 서버가 없을 때만) → 연결 지침(lib/help-setup.js 의 설정 프롬프트)을 클립보드에, 잠깐 ✓ (2026-10-23 사용자 "B를 클릭하면 연결 지침을 복사하게 해줘")

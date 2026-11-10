@@ -407,6 +407,7 @@
     togglePanelModeBox();
     document.querySelector(`input[name=panelMode][value="${s.panelMode === 'float' ? 'float' : 'inline'}"]`).checked = true;
     $('actionPopup').checked = !!s.actionPopup;
+    $('teamsNotes').checked = s.teamsNotes !== false;
     $('onlyMyProjects').checked = !!s.onlyMyProjects;
     $('myEmpNo').value = s.myEmpNo || '';
     $('myName').value = s.myName || '';
@@ -536,6 +537,7 @@
       eclassPanel: $('eclassPanel').checked,
       panelMode: document.querySelector('input[name=panelMode]:checked').value,
       actionPopup: $('actionPopup').checked,
+      teamsNotes: $('teamsNotes').checked,
       accountRule: $('accountRule').checked,
       showShared: $('showShared').checked,
       cardOverrides,

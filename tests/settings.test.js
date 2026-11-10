@@ -140,4 +140,35 @@ test('MIG-10 quickPicks — picksRev 없는 옛 목록에 연구인력 지원비
   const stored = { claimHelper: { quickPicks: OLD.slice() } }; S.fromStored(stored);
   assert.deepStrictEqual(stored.claimHelper.quickPicks, OLD, '저장분 배열을 바꾸지 않음');
 });
+test('MIG-11 첨부 파일 종류 — 늘 보이는 인보이스·거래명세서·공문·기타 + 지출 내용의 서류(expenseUses 셋째 값), 옛 기본값은 picksRev 3 에서 한 번만 바꿈 (2026-11-04)', () => {
+  const D = S.DEFAULTS.claimHelper;
+  const B = ['인보이스', '거래명세서', '공문'];
+  assert.deepStrictEqual(D.attachKinds, B.concat('기타'));
+  assert.deepStrictEqual(S.attachKindsFor(D.attachKinds, D.expenseUses, '표준·규격 문서 구매'), B.concat('구매품', '견적서', '기타'), '기타는 맨 끝');
+  assert.deepStrictEqual(S.attachKindsFor(D.attachKinds, D.expenseUses, '교육·온라인 강의 수강료'), B.concat('견적서', '수강증', '강의내용', '수료증', '기타'));
+  assert.deepStrictEqual(S.attachKindsFor(D.attachKinds, D.expenseUses, '회의 식사'), B.concat('기타'), '서류 없는 지출 내용');
+  const all = S.attachKindsFor(D.attachKinds, D.expenseUses, '');
+  for (const k of ['인보이스', '공문', '거래명세서', '기타', '견적서', '수강증', '강의내용', '수료증', '구매품']) assert.ok(all.includes(k), '지출 내용을 안 고르면 모든 서류: ' + k);
+  assert.deepStrictEqual(S.attachKindsFor(undefined, ['# a=b=x', 'a=b=x· y,,'], 'a'), B.concat('x', 'y', '기타'), '설정 없음 → 기본, 주석 줄·빈 값 뺌, · 도 구분');
+  assert.deepStrictEqual(S.attachKindsFor([], [], ''), [], '다 비우면 칸 숨김');
+
+  const OLD_USES = D.expenseUses.map((l) => l.split('=').slice(0, 2).join('='));
+  let s = S.fromStored({ claimHelper: { attachKinds: ['거래명세서', '견적서', '수강증', '강의내용', '수료증'], expenseUses: OLD_USES.concat('내 지출=기타비용'), quickPicks: D.quickPicks.slice(), picksRev: 1 } });
+  assert.deepStrictEqual(s.claimHelper.attachKinds, B.concat('기타'));
+  assert.deepStrictEqual(S.fromStored({ claimHelper: { attachKinds: ['인보이스', '공문'], picksRev: 2 } }).claimHelper.attachKinds, B.concat('기타'), '그날 잠깐의 rev 2 기본값도');
+  assert.deepStrictEqual(s.claimHelper.expenseUses, D.expenseUses.concat('내 지출=기타비용'), '기본 줄만 서류를 붙임');
+  assert.strictEqual(s.claimHelper.picksRev, 3);
+  s = S.fromStored({ claimHelper: { attachKinds: ['영수증'], expenseUses: ['표준·규격 문서 구매=연구활동비 기타비용'], quickPicks: ['기타=기타비용'], picksRev: 1 } });
+  assert.deepStrictEqual([s.claimHelper.attachKinds, s.claimHelper.quickPicks], [['영수증'], ['기타=기타비용']], '바꾼 종류는 그대로 · picksRev 1 이면 연구인력 지원비를 다시 넣지 않음');
+  assert.deepStrictEqual(s.claimHelper.expenseUses, ['표준·규격 문서 구매=연구활동비 기타비용=구매품, 견적서']);
+  s = S.fromStored({ claimHelper: { attachKinds: ['거래명세서', '견적서', '수강증', '강의내용', '수료증'], expenseUses: OLD_USES.slice(), picksRev: 3 } });
+  assert.deepStrictEqual([s.claimHelper.attachKinds.length, s.claimHelper.expenseUses], [5, OLD_USES], 'picksRev 3 저장분(설정 페이지에서 고친 것)은 그대로');
+});
+test('expenseUseItems — 지출 내용 → 빠른 선택 항목(표시이름 → 띄어쓰기 무시 → 세목 항목명), 못 찾은 줄·겹친 이름·주석은 뺌 (ERP 청구서 화면의 지출 내용 칸)', () => {
+  const picks = [{ label: '연구인력 지원비', kw: '연구인력 지원비' }, { label: '연구활동비 기타비용', kw: '기타비용' }, { label: '식사비', kw: '회의비' }];
+  const r = S.expenseUseItems(['학회=연구인력지원비', '표준=기타비용=구매품, 견적서', '회의 식사=식사비', '학회=식사비', '# 주석=식사비', '모름=없는 종류', '빈 종류', ''], picks);
+  assert.deepStrictEqual(r.map((u) => [u.name, u.item.label]), [['학회', '연구인력 지원비'], ['표준', '연구활동비 기타비용'], ['회의 식사', '식사비']]);
+  const D = S.DEFAULTS.claimHelper, dp = D.quickPicks.map((l) => { const [label, kw] = l.split('='); return { label, kw: kw || label }; });
+  assert.strictEqual(S.expenseUseItems(D.expenseUses, dp).length, D.expenseUses.length, '기본 지출 내용은 모두 기본 빠른 선택에 이어짐');
+});
 console.log(`\n${n} passed${failed ? `, ${failed} failed` : ''}`);

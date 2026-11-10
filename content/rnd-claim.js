@@ -1,7 +1,7 @@
 /* rnd.krs.co.kr (isolated world, 모든 프레임): 청구서(카드) 입력 도우미
  * 과제 지출내역(카드 미청구 행)을 골라 "청구내역" 폼이 뜨면
  *  1) 예산(비목) 선택이 비어 있으면 기본값(연구활동비), RCMS 부가정보 > 사용금액구분이 비어 있으면 기본값(본예산)을 채우고
- *  2) "청구" 소제목 옆에 세목(회의비, 연구실운영비 …) 빠른 선택 버튼을 넣고
+ *  2) "청구" 소제목 옆에 지출 내용 칸(고르면 그 세목·청구종류 — 설정 expenseUses, 패널에서 연 거래면 패널의 청구 준비에도 저장)과 세목(회의비, 연구실운영비 …) 빠른 선택 버튼을 넣고
  *  3) 첨부문서 칸(행)에 파일을 끌어다 놓으면 화면의 파일 입력(input[type=file])에 넣어 첨부 처리를 시킨다.
  *  4) eClass 패널에서 미리 고른 청구종류·적은 청구내역(적요)·첨부 파일(청구 준비, lib/prep.js)이 있는 거래(주소의 krext_appr)면 행 선택 뒤 세목·청구종류를 고르고 청구내역을 적고 파일을 올리며,
  *     krext_auto=add(패널의 "청구서 작성", 백그라운드 탭)이면 "내역 추가"까지, add,apply("작성+신청")면 이어서 결의서 "신청"(결재요청)까지, apply("신청", krext_prep)면 저장된 결의서의 신청만,
@@ -54,6 +54,7 @@
       const s = await S.load();
       const c = Object.assign({}, (S.DEFAULTS.claimHelper || {}), s.claimHelper || {});
       c.picks = parsePicks(c.quickPicks);
+      c.uses = S.expenseUseItems ? S.expenseUseItems(c.expenseUses, c.picks) : [];   // 지출 내용 → 그 빠른 선택 항목 (2026-11-04)
       c.usefacSeqNo = String((s.adv && s.adv.usefacSeqNo) || (S.DEFAULTS.adv && S.DEFAULTS.adv.usefacSeqNo) || '10');   // 파일 직접 업로드(uploadDirect)의 이용기관 일련번호 (화면 hidden 값이 없을 때)
       cfg = c;
     } catch (e) { cfg = null; }   // 확장 컨텍스트가 사라진 경우 등
@@ -72,6 +73,8 @@
 .krext-qp button:hover{background:#e2ecfa}
 .krext-qp button.krext-on{background:#1f4e9c;color:#fff;border-color:#1f4e9c}
 .krext-qp button:disabled{opacity:.5;cursor:default}
+.krext-qp select{font:12px/1.2 "Malgun Gothic","맑은 고딕",sans-serif;padding:2px 6px;border:1px solid #9db3d6;border-radius:12px;background:#fff;color:#1f4e9c;max-width:240px;cursor:pointer}
+.krext-qp select.krext-on{border-color:#1f4e9c;box-shadow:0 0 0 1px #1f4e9c;font-weight:700}
 .krext-drop-hint{display:inline-block;margin-left:8px;font:12px "Malgun Gothic","맑은 고딕",sans-serif;color:#6b7480}
 .krext-dropping,.krext-dropping td,.krext-dropping th{background:#eef5ff!important}
 .krext-dropping{outline:2px dashed #1f4e9c!important;outline-offset:-2px}
@@ -111,7 +114,7 @@
 
   /* ---------- 화면 요소 찾기 (라벨 문구 기준) ---------- */
   const INLINE = /^(BR|IMG|I|EM|B|STRONG|SPAN|FONT|U|A|LABEL|SUP|SUB)$/;
-  const isOurs = (el) => !!(el.classList && (el.classList.contains('krext-qp') || el.classList.contains('krext-drop-hint') || el.classList.contains('krext-toast') || el.classList.contains('krext-prep-bar') || el.classList.contains('krext-prj-sel') || el.classList.contains('krext-prj-toast')));
+  const isOurs = (el) => !!(el.closest && el.closest(OURS));   // 우리 요소이거나 그 안(빠른 선택 막대 안의 지출 내용 select 가 비목 select 로 잡히지 않게, 2026-11-04)
   /* 우리가 넣은 요소를 빼고 "글자만 가진" 요소인지 */
   const isLeaf = (el) => Array.from(el.children).every((c) => isOurs(c) || (INLINE.test(c.tagName) && !c.children.length));
   /* 우리가 넣은 요소를 뺀 글자 */
@@ -386,7 +389,7 @@
   }
   const pickBox = () => document.querySelector('.krext-qp');
   function ensurePicks(form) {
-    const sig = cfg.picks.map((p) => p.label + '=' + p.kw + '=' + p.type).join('|');
+    const sig = cfg.picks.map((p) => p.label + '=' + p.kw + '=' + p.type).join('|') + '#' + (cfg.uses || []).map((u) => u.name + '=' + u.item.label).join('|');
     let box = pickBox();
     if (box && box.dataset.sig === sig && box.isConnected) { updatePickState(form, box); return; }
     if (box) box.remove();
@@ -397,6 +400,27 @@
     box = document.createElement('span');
     box.className = 'krext-qp';
     box.dataset.sig = sig;
+    // 지출 내용(설정 expenseUses): 청구종류별 묶음 — 고르면 그 세목·청구종류를 고르고(pick), 패널에서 연 거래(prep)면 패널의 청구 준비에도 지출 내용·청구종류를 저장(prepSetUse — 패널 카드와 같은 길).
+    //   2026-11-04 사용자 "거기도 개선해줘. 지출내용을 업데이트 해줘야지". 세목이 그 내용의 것이 아니게 바뀌면 칸을 비운다(updatePickState)
+    if ((cfg.uses || []).length) {
+      const sel = document.createElement('select');
+      sel.title = '무엇에 쓴 돈인지 고르면 그에 맞는 세목·청구종류를 고릅니다 — 예: 학회·컨퍼런스 등록비, 교육·온라인 강의 → 연구인력 지원비. 패널에서 연 거래면 패널의 청구 준비에도 저장됩니다. 목록은 설정 › 청구서 입력 도우미 › 지출 내용';
+      sel.add(new Option('지출 내용 선택', ''));
+      const groups = new Map();
+      for (const u of cfg.uses) { if (!groups.has(u.item.label)) groups.set(u.item.label, []); groups.get(u.item.label).push(u); }
+      for (const [label, us] of groups) { const og = document.createElement('optgroup'); og.label = label; for (const u of us) og.appendChild(new Option(u.name, u.name)); sel.appendChild(og); }
+      sel.addEventListener('change', async (ev) => {
+        ev.stopPropagation();   // 화면의 select 변경 처리기에 넘기지 않음
+        const u = cfg.uses.find((x) => x.name === sel.value);
+        if (u && !(await pick(u.item, null))) return;
+        if (prep && prep.key) {
+          const r = await bgSend({ type: 'prepSetUse', key: prep.key, meta: {}, value: u ? u.name : '', typeValue: u ? u.item.label : '' });
+          if (r && r.entry) Object.assign(prep, { type: r.entry.type, use: r.entry.use, useType: r.entry.useType });
+          else if (!u) { delete prep.use; delete prep.useType; }
+        }
+      });
+      box.appendChild(sel);
+    }
     for (const item of cfg.picks) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -412,11 +436,18 @@
   function updatePickState(form, box) {
     const sel2 = form.sel2;
     const cur = sel2 && !isEmptySel(sel2) ? sel2.options[sel2.selectedIndex] : null;
-    Array.from(box.children).forEach((b, i) => {
-      const item = cfg.picks[i]; if (!item) return;
-      const opt = cur ? matchOption(sel2, item.kw) : null;
-      b.classList.toggle('krext-on', !!(opt && cur && opt.index === cur.index));
-    });
+    const on = (item) => { const opt = cur ? matchOption(sel2, item.kw) : null; return !!(opt && cur && opt.index === cur.index); };
+    Array.from(box.querySelectorAll('button')).forEach((b, i) => { const item = cfg.picks[i]; if (item) b.classList.toggle('krext-on', on(item)); });
+    // 지출 내용 칸: 패널에서 고른 내용(prep.use, 그때의 청구종류가 지금 청구종류일 때)을 세목이 맞으면 보이고, 고른 내용의 세목이 아니게 바뀌면 비운다(고르는 중 pick 이 세목을 바꾸는 동안은 그대로)
+    const sel = box.querySelector('select');
+    if (sel && !picking) {
+      const useOf = (name) => (cfg.uses || []).find((u) => u.name === name) || null;
+      const mine = prep && prep.use && prep.useType === prep.type ? useOf(prep.use) : null;
+      if (!sel.value && mine && on(mine.item)) sel.value = mine.name;
+      const u = useOf(sel.value);
+      if (sel.value && !(u && on(u.item))) sel.value = '';
+      sel.classList.toggle('krext-on', !!sel.value);
+    }
   }
 
   /* ---------- 첨부문서 드래그 앤 드롭 ---------- */

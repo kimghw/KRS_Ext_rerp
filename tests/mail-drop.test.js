@@ -58,7 +58,8 @@ test('parseDrop: mail-drag.js 가 실은 형식 · Outlook attachment · Downloa
   const du = M.parseDrop(dt({ DownloadURL: 'application/pdf:a:b.pdf:https://mail.google.com/x?attid=1' }));
   assert.deepStrictEqual(du, { site: 'gmail', items: [{ name: 'a:b.pdf', url: 'https://mail.google.com/x?attid=1', mime: 'application/pdf' }] }, '형식 대소문자 무시, 이름 속 : 도');
   const ul = M.parseDrop(dt({ 'text/uri-list': '# 주석\r\nhttps://krsco-my.sharepoint.com/:b:/g/personal/u/EAbc\r\nfile:///c:/x' }));
-  assert.deepStrictEqual(ul, { site: 'onedrive', items: [{ name: '', url: 'https://krsco-my.sharepoint.com/:b:/g/personal/u/EAbc' }] });
+  assert.deepStrictEqual(ul, { site: 'onedrive', items: [{ name: '', url: 'https://krsco-my.sharepoint.com/:b:/g/personal/u/EAbc' }, { name: '', url: 'file:///c:/x' }] }, 'file:/// 도 받음(다운로드 폴더 목록, 2026-11-04)');
+  assert.strictEqual(M.parseDrop(dt({ 'text/uri-list': 'ftp://x/a.pdf\r\nfile://server/share/a.pdf' })), null, '그 밖의 형식·네트워크 file:// 은 뺌');
   assert.strictEqual(M.parseDrop(dt({ 'text/plain': '그냥 글' })), null);
   assert.strictEqual(M.parseDrop(null), null);
 });
@@ -150,6 +151,18 @@ test('take: 끌어 온 것이 없으면 탭이 남긴 마지막 끌기(2분 안)
   reset();
   const e = await M.take({ key: 'k5', meta: {}, drop: null }, {});
   assert.strictEqual(e.ok, false); assert.ok(/알아보지 못했습니다/.test(e.error));
+});
+
+test('다운로드 폴더(file:///) 목록의 파일 링크 → 백그라운드가 읽어 저장, 이름은 주소에서', async () => {
+  reset();
+  const url = 'file:///C:/Users/me/Downloads/' + encodeURIComponent('교육견적서_인프런.pdf');
+  const drop = M.parseDrop(dt({ 'text/uri-list': url, 'text/plain': url }));
+  assert.deepStrictEqual(drop, { site: 'link', items: [{ name: '', url }] });
+  routes[url] = { body: '%PDF', type: 'application/pdf' };
+  const r = await M.take({ key: 'kf', meta: {}, drop }, {});
+  assert.strictEqual(r.added, 1);
+  assert.strictEqual(added[0].name, '교육견적서_인프런.pdf');
+  assert.strictEqual(added[0].mime, 'application/pdf');
 });
 
 test('take: 첨부할 수 없는 종류 · 한도 초과 · 웹페이지 응답 · 권한 없음은 못 받음으로', async () => {

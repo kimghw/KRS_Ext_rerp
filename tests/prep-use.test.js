@@ -95,6 +95,15 @@ test('카드: 지출 내용 select 가 청구종류 앞에, 청구종류별 묶�
   assert.ok(!/<option value="교육·온라인 강의 수강료" selected>/.test(h2), '청구종류가 다르면 내용 표시 안 함');
   assert.ok(!R.prepFieldsHtml(KEY, META, { prep: {} }, { picks: PICKS, uses: [] }).includes('data-prep-use='), '목록이 비면 칸 없음');
 });
+test('카드: 파일 칩의 종류 = 인보이스·거래명세서·공문·기타 + 고른 지출 내용의 서류, 안 골랐으면 모든 서류 · 지금 종류는 목록에 없어도 남김 (2026-11-04)', () => {
+  const ctx = { picks: PICKS, uses: USES, kindsFor: (use) => KRX_SETTINGS.attachKindsFor(D.attachKinds, D.expenseUses, use) };
+  const opts = (e) => { const h = R.prepFieldsHtml(KEY, META, { prep: { [KEY]: e } }, ctx); const m = /data-prep-fkind=[^>]*>(.*?)<\/select>/.exec(h); return m ? Array.from(m[1].matchAll(/<option value="([^"]*)"/g), (x) => x[1]).filter(Boolean) : null; };
+  const file = (kind) => [{ id: 'f1', name: 'a.png', size: 10, kind }];
+  assert.deepStrictEqual(opts({ type: '연구활동비 기타비용', use: '표준·규격 문서 구매', useType: '연구활동비 기타비용', files: file('') }), ['인보이스', '거래명세서', '공문', '구매품', '견적서', '기타']);
+  assert.deepStrictEqual(opts({ type: '연구인력 지원비', use: '교육·온라인 강의 수강료', useType: '연구인력 지원비', files: file('') }), ['인보이스', '거래명세서', '공문', '견적서', '수강증', '강의내용', '수료증', '기타']);
+  assert.ok(opts({ type: '', files: file('') }).includes('구매품') && opts({ type: '', files: file('') }).includes('수강증'), '안 골랐으면 모든 서류');
+  assert.deepStrictEqual(opts({ type: '연구활동비 기타비용', use: '표준·규격 문서 구매', useType: '연구활동비 기타비용', files: file('수강증') }).slice(-1), ['수강증'], '이미 고른 종류는 남김');
+});
 
 (async () => {
   for (const [name, fn] of queue) {
