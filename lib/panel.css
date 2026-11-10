@@ -1672,17 +1672,40 @@ html.krext-only .plusbar { padding: 8px 32px; background: #f3f6fa; border-top-co
   .krext-st-focus .krext-al-card { padding: 16px 12px; }
 }
 
-/* 제목 줄 업데이트 단추(lib/gitsync.js button, 2026-10-23): GitHub 에 새 커밋이 있을 때만 보임 — 귀퉁이 수는 새 커밋 수. new 는 켜진 색(누르면 받기), blocked·diverged 는 흐림(누르면 다시 확인, 풍선 말에 까닭),
- * reload 는 노랑 ↻(받은 것을 반영 — 누르면 확장 다시 불러오기), busy 는 돌아가는 중 */
+/* 제목 줄 git 아이콘(lib/gitsync.js button — kr_ext_workspace 와 같게, 2026-11-04): Help 서버가 닿으면 늘 보임. 같으면 그냥 로고, 확인 실패는 흐린 로고,
+ * new·reload 는 켜진 색(귀퉁이 새 커밋 수 · ↻), blocked·diverged 는 빨간 귀퉁이 수(누르면 다시 확인, 풍선 말에 까닭), busy(확인·받는 중)는 깜박임 */
 .krext-btn-git { position: relative; overflow: visible; }
-.krext-btn-git.krext-git-new { background: rgba(255,255,255,.3); border-color: #fff; }
-.krext-btn-git.krext-git-blocked, .krext-btn-git.krext-git-diverged { opacity: .6; border-style: dashed; }
-.krext-btn-git.krext-git-reload { background: #f4b740; border-color: #f4b740; color: #1f2d3d; }
-.krext-btn-git.krext-git-reload:hover { background: #ffc85c; }
-.krext-panel.krext-inline .krext-btn-git.krext-git-new { background: #e3edfb; border-color: #b7cdf0; color: #1a5fb4; }
-.krext-panel.krext-inline .krext-btn-git.krext-git-reload { background: #f4b740; border-color: #e0a528; color: #1f2d3d; }
+.krext-btn-git.krext-git-error svg { opacity: .45; }
+.krext-btn-git.krext-git-busy svg { animation: krext-git-pulse .7s ease-in-out infinite alternate; }
+@keyframes krext-git-pulse { to { opacity: .3; } }
+.krext-btn-git.krext-git-new, .krext-btn-git.krext-git-reload { background: rgba(255,255,255,.3); border-color: #fff; }
+.krext-panel.krext-inline .krext-btn-git.krext-git-new, .krext-panel.krext-inline .krext-btn-git.krext-git-reload { background: #e3edfb; border-color: #b7cdf0; color: #1a5fb4; }
+.krext-git-new .krext-git-count, .krext-git-reload .krext-git-count { background: #1a73e8; }
+/* 본문 맨 위 알림 줄(lib/gitsync.js notice): 받은 것을 반영하려면 확장 새로고침 */
+.krext-msg.krext-git-note { display: flex; align-items: center; gap: 8px; background: #fff6dd; border: 1px solid #f0d58a; }
+.krext-msg.krext-git-note > span { flex: 1; min-width: 0; }
+.krext-msg.krext-git-note > button { flex: none; }
 /* 제목 줄 구름(공유 (Plus) 켜기/끄기 — lib/render.js plusBtn, 2026-10-26): 켜짐은 krext-on, 꺼짐은 흐림, 마지막 동기화 실패면 귀퉁이 빨간 점 */
 .krext-btn-plus { position: relative; overflow: visible; }
 .krext-btn-plus:not(.krext-on) { opacity: .6; }
 .krext-btn-plus.krext-plus-err::after { content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ff5a6e; box-shadow: 0 0 0 1.5px #fff; }
 .krext-git-count { position: absolute; top: -6px; right: -7px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: #a8323f; color: #fff; font-size: 9px; font-weight: 700; line-height: 14px; text-align: center; box-sizing: border-box; }
+
+/* 임금 인상 가정(lib/pay.js payRaise, 2026-11-06): ↑% 단추(켜져 있으면 .krext-on) — 패널 급여 구역(render.js raiseBlock)과 연구수당 계산 탭 잔여 한도 머리(allowance.js) */
+.krext-pay-raise-btn { width: auto; min-width: 22px; padding: 0 4px; font-size: 10px; font-weight: 700; letter-spacing: -.02em; }
+.krext-pay-raise-btn.krext-on { background: #e3edfb; border-color: #b7cdf0; }
+.krext-pay-raisewrap .krext-pay-head .krext-dim { font-weight: 400; }
+.krext-pay-raise label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.krext-pay-raise input[data-pay="raiseRate"] { width: 44px; text-align: right; }
+.krext-pay-raise input[data-pay="raiseFixed"] { width: 76px; text-align: right; font-variant-numeric: tabular-nums; }
+.krext-pay-raise .krext-pay-nm { flex: 1 1 auto; }
+.krext-pay-raise small { white-space: nowrap; }
+/* 연구수당 계산 탭 — 표 위 정률·정액 줄 */
+.krext-al-card .krext-al-raise { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 8px; padding: 6px 10px; border: 1px dashed #d9d3f0; border-radius: 8px; background: #faf9ff; font-size: 12px; color: #4b5563; }
+.krext-al-card .krext-al-raise .krext-al-raise-h { font-weight: 600; color: #1b4991; }
+.krext-al-card .krext-al-raise label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.krext-al-card .krext-al-raise input.krext-al-num { width: 48px; }
+.krext-al-card .krext-al-raise input.krext-al-raise-fixed { width: 84px; }
+.krext-al-card .krext-al-raise .krext-al-raise-out b { font-variant-numeric: tabular-nums; }
+.krext-al-card .krext-al-raise .krext-al-raise-out small { color: #6b7280; }
+.krext-al-card th.krext-al-cap .krext-pay-raise-btn { margin-left: 4px; vertical-align: -2px; }
