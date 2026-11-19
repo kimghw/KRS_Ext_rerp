@@ -1,5 +1,6 @@
 hosts: portal.azure.com, azure.com, azure.net, microsoft.com, microsoftonline.com, live.com
 [Microsoft Azure] 출처: krs-web-agents references/구독결제포털_영수증수집.md (2026-07-19 실측) + site-fetch 실제 찾아오기 (2026-10-14 · 2026-10-22 실측, 10/9 G190457040 — 37초)
+- (이 안내는 포털 화면 경로용) G 번호가 있는 거래는 서버가 먼저 Azure 청구 API 로 받는다(site-fetch/azure-api.js — az login 토큰). 그게 안 될 때만 여기까지 온다. 사내망에서 portal.azure.com 이 차단 화면("접근할 수 없는 사이트", 분류 클라우드인프라)이면 다른 길을 찾지 말고 곧바로 끝내고 missing 이유에 "사내망 차단 — 이 PC 에서 az login 하면 청구 API 로 받음"을 적는다(2026-11-19 실측).
 - 인보이스: https://portal.azure.com/#view/Microsoft_Azure_GTM/ModernBillingMenuBlade/~/Invoices (신 블레이드 Billing.MenuView/~/invoices/… 로 저절로 이동). legacy BillingMenuBlade/~/invoice 는 쓰지 않는다(권한에 따라 빈 표·검색 오류). 2026-10-22 에는 청구 메뉴 블레이드가 먼저 떠서 왼쪽 메뉴의 청구 › 청구서를 한 번 눌러 Billing.MenuView/~/invoices/…/scope/BillingAccount(청구 계정 범위)로 갔다.
 - 인보이스 그리드는 메인 화면이 아니라 Azure 확장 iframe(다른 출처 프레임) 안에 그려진다 — look 의 "(프레임 …)" 요소·본문을 보고, 스크롤도 프레임 안. 로딩이 느리면 wait 뒤 다시 look.
 - 그리드 열(영문): Invoice ID · Invoice date (UTC) · Billing period (UTC) · Billing profile · Total amount · Status · Pay · Download invoice. 날짜 M/D/YYYY(예 7/9/2026), 한국어면 "2026. 6. 1.". 빈 상태 "No items to display"/"표시할 항목 없음". ₩0 인보이스 행도 있다.

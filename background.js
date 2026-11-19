@@ -1,5 +1,5 @@
 /* 서비스워커: 데이터 수집/캐시, 배지, 캡처 로그 저장, 주기 갱신 */
-importScripts('lib/format.js', 'lib/settings.js', 'lib/rnd-api.js', 'lib/hr-api.js', 'lib/llm.js', 'lib/gitsync.js', 'lib/mcp-client.js', 'lib/teams-mcp.js', 'lib/prep-store.js', 'lib/classify-core.js', 'lib/claude-api.js', 'lib/prep-ai.js', 'lib/fetch-sites.js', 'lib/prep-fetch.js', 'lib/rcms.js',   // llm: Help 서버(LLM) 연결 상태 → storage.local.llmStatus · classify-core·claude-api: 자동 분류를 Claude API 로 직접 (0.8.6) · prep-fetch: 청구 준비의 증빙 찾아오기 (Help 서버 → site-fetch/)
+importScripts('lib/format.js', 'lib/settings.js', 'lib/rnd-api.js', 'lib/hr-api.js', 'lib/llm.js', 'lib/gitsync.js', 'lib/mcp-client.js', 'lib/teams-mcp.js', 'lib/prep-store.js', 'lib/classify-core.js', 'lib/claude-api.js', 'lib/prep-ai.js', 'lib/fetch-sites.js', 'lib/prep-fetch.js', 'lib/sub-auto.js','lib/rcms.js',   // llm: Help 서버(LLM) 연결 상태 → storage.local.llmStatus · classify-core·claude-api: 자동 분류를 Claude API 로 직접 (0.8.6) · prep-fetch: 청구 준비의 증빙 찾아오기 (Help 서버 → site-fetch/)
   'lib/mail-drop.js',   // 첨부 끌어 놓기: Gmail·Outlook 메일 첨부 · Teams 파일·그림 · OneDrive 파일을 청구 준비 줄에 놓으면 원본을 받아 첨부로 (2026-10-28)
   'lib/plan.js', 'lib/plan-sync.js',   // 공유 (Plus) 의 예상 비용 몫: plan.js 는 저장소 키·월간 구독 계산용, plan-sync.js 는 병합 규칙(merge)
   'lib/research.js', 'lib/research-sync.js',   // 연구개발계획서(연구내용) 참조 · 공유 (Plus) 의 연구내용 병합 규칙(merge)
@@ -119,6 +119,7 @@ async function refresh(force, opts) {
       if (!data.loginRequired && !data.error && data.memberFilter !== 'no-id') {
         try { await syncSlipStatus(settings); } catch (e) {}
         try { await KRX_PREP_STORE.cleanup(prepKeysOf(data)); } catch (e) {}
+        KRX_SUB_AUTO.scan(data).catch(() => {});   // 구독 자동 청구 (lib/sub-auto.js): 지난번과 같은 구독 거래면 찾아오기 → 작성+신청 — 몇 분 걸리므로 기다리지 않음
       }
       return data;
     }
@@ -1484,6 +1485,7 @@ async function collectRemove(msg) {
 
 /* 확장 페이지(사이드 패널·팝업·설정)에서 온 메시지인가 — eClass 패널(콘텐츠 스크립트)은 eClass 페이지 DOM 안이라 비밀번호를 받지 않는다 */
 const fromExtPage = (sender) => !!sender && sender.id === chrome.runtime.id && String(sender.url || '').startsWith(chrome.runtime.getURL(''));
+KRX_SUB_AUTO.init({ prepRun });   // 구독 자동 청구: 신청됨이 된 구독 거래를 "지난 청구" 로 기록 + 작성·신청은 패널 버튼과 같은 prepRun
 KRX_PREP_FETCH.resume().catch(() => {});   // 워커가 다시 떴을 때 진행 중이던 찾아오기를 이어서 지켜봄
 try { KRX_SP.sweepWorkers({ chrome }).catch(() => {}); } catch (e) {}   // 지난 워커가 공유 (Plus) 쓰기 도중 끝나 남긴 SharePoint 작업 창(최소화된 XML 페이지)을 거둔다 — writer 가 살아 있을 수 없는 자리(워커 시작)라 안전
 

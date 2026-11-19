@@ -18,6 +18,7 @@
 | Chrome | 증빙 찾아오기의 작업용 창 — 서버가 별도 프로필(`%LOCALAPPDATA%krx-helpetch-chrome`)로 띄움. 기본 설치 위치가 아니면 `KRX_FETCH_CHROME` | — |
 | Claude Code CLI | **2.1.280 이상** — 그보다 낮으면 기본 모델 `claude-opus-5-5` 를 거절한다. `PATH` 의 `claude` 또는 `%USERPROFILE%\.local\bin\claude.exe` | `claude --version`, 낮으면 `claude update` |
 | Claude 로그인 | Opus 5.5 를 쓸 수 있는 계정으로 CLI 에 로그인돼 있어야 함 | `claude` 실행 후 `/login` |
+| Azure CLI (Azure 인보이스 찾아오기) | `az login` 으로 회사 Microsoft 계정에 로그인 — 서버가 그 토큰으로 Azure 청구 API 에서 인보이스 PDF 를 받는다(`site-fetch/azure-api.js`, 사내망이 `portal.azure.com` 을 막아도 됨). 90일 안 쓰면 만료 → 다시 `az login`. 없으면 포털 화면으로 시도(사내망에선 실패) | `az account show`, 설치: https://aka.ms/installazurecliwindows |
 | git | `PATH` 에 있어야 함 — 바뀐 파일을 `git status` 로 찾는다. 없으면 "적용" 버튼이 나오지 않음 | `git --version` |
 | 확장 | 이 폴더(`E:\dev\kr_ext_rerp`)에서 로드한 압축해제된 확장 — 서버가 고치는 파일이 곧 확장이 읽는 파일이어야 함 | `chrome://extensions` 의 경로 |
 
@@ -37,7 +38,7 @@ node help-server/server.js
 
 `KRX_HELP_PORT`(8106 — 바꾸면 설정 페이지의 Help 서버 주소도 맞출 것) · `KRX_HELP_MODEL`(claude-opus-5-5) · `KRX_HELP_FAST_MODEL`(claude-haiku-5-5 — 청구 준비 자동 분류 `POST /classify`) · `KRX_HELP_STAFF_MODEL`(KRX_HELP_MODEL — 참여연구원 변경 도우미 `POST /staff`) · `KRX_HELP_CLAUDE`(claude 실행 파일 경로) · `KRX_HELP_PERMISSION`(acceptEdits) · `KRX_HELP_TIMEOUT_MIN`(30) · `KRX_HELP_EXT_ID`(허용할 확장 id)
 
-증빙 찾아오기(`site-fetch/`): `KRX_FETCH_MODEL`(KRX_HELP_MODEL) · `KRX_FETCH_TIMEOUT_MIN`(15) · `KRX_FETCH_BUDGET_USD`(0 = 제한 없음) · `KRX_FETCH_CHROME`(chrome.exe) · `KRX_FETCH_PROFILE`(작업용 Chrome 프로필) · `KRX_FETCH_CDP`(이미 떠 있는 디버그 Chrome — 예 krs-web-agents 의 `http://127.0.0.1:9444`) · `KRX_FETCH_HEADLESS` — 자세히는 [site-fetch/README.md](site-fetch/README.md). 이 PC 는 `site-fetch/local.json`(git 제외)으로 평소 쓰는 "KRS 전용" Chrome(krs-web-agents `chrome_profile/KRS`, 9333)에 붙어 작업마다 새 창에서 찾는다 — 그 프로필의 ChatGPT·Microsoft·Claude 로그인 공유. 그 Chrome 이 떠 있어야 함. 가맹점 등록의 **로그인해 둔 Chrome**(바탕화면 바로가기 이름 "SUB 전용" · 포트 9444 · 주소)이 있으면 그 가맹점은 그 Chrome 에 붙는다 — 바탕화면 `.lnk` 인수에서 포트를 읽고, 안 떠 있으면 그 바로가기로 띄움(`site-fetch/chrome.js ensureBrowser(spec)`)
+증빙 찾아오기(`site-fetch/`): `KRX_FETCH_AZ`(az 실행 파일 — 기본 설치 위치·PATH) · `KRX_FETCH_AZURE_API`(0 이면 Azure 청구 API 경로를 끔) · `KRX_FETCH_MODEL`(KRX_HELP_MODEL) · `KRX_FETCH_TIMEOUT_MIN`(15) · `KRX_FETCH_BUDGET_USD`(0 = 제한 없음) · `KRX_FETCH_CHROME`(chrome.exe) · `KRX_FETCH_PROFILE`(작업용 Chrome 프로필) · `KRX_FETCH_CDP`(이미 떠 있는 디버그 Chrome — 예 krs-web-agents 의 `http://127.0.0.1:9444`) · `KRX_FETCH_HEADLESS` — 자세히는 [site-fetch/README.md](site-fetch/README.md). 이 PC 는 `site-fetch/local.json`(git 제외)으로 평소 쓰는 "KRS 전용" Chrome(krs-web-agents `chrome_profile/KRS`, 9333)에 붙어 작업마다 새 창에서 찾는다 — 그 프로필의 ChatGPT·Microsoft·Claude 로그인 공유. 그 Chrome 이 떠 있어야 함. 가맹점 등록의 **로그인해 둔 Chrome**(바탕화면 바로가기 이름 "SUB 전용" · 포트 9444 · 주소)이 있으면 그 가맹점은 그 Chrome 에 붙는다 — 바탕화면 `.lnk` 인수에서 포트를 읽고, 안 떠 있으면 그 바로가기로 띄움(`site-fetch/chrome.js ensureBrowser(spec)`)
 
 ### 안 될 때
 
@@ -51,6 +52,8 @@ node help-server/server.js
 | 청구 준비에 "Help 서버가 이전 버전이라 Claude 자동 분류를 건너뜁니다" | 0.8.5 전에 띄운 서버 → 서버를 끄고 다시 `node help-server/server.js` |
 | 청구 준비 찾아오기에 "Help 서버가 이전 버전이라 찾아오기를 할 수 없습니다" | 증빙 찾아오기가 생기기 전에 띄운 서버 → 서버를 끄고 다시 `node help-server/server.js` |
 | 참여연구원 변경 탭의 변경 도우미([에이전트])에 "Help 서버가 이전 버전" | 0.8.8 전에 띄운 서버 → 서버를 끄고 다시 `node help-server/server.js` 한 뒤 [연결 확인] |
+| Azure 찾아오기에 "청구 API 로 못 받음 — Azure CLI 로그인이 없거나 만료됐습니다" | 이 PC 의 `az login` 이 없거나 90일 안 써서 만료 → 서버를 띄운 사용자로 `az login`(회사 계정) 뒤 다시 찾아오기. 서버는 다시 띄우지 않아도 됨 |
+| Azure 찾아오기가 "사내망이 Azure 포털 접속을 차단" 으로 못 찾음 | 청구 API 경로가 안 돼 포털 화면으로 간 것 → 진행 줄의 "청구 API 로 못 받음 — …" 이유를 고침(대개 `az login`). 0.8.9 의 2026-11-19 전에 띄운 서버면 서버를 다시 띄움 |
 | 찾아오기에 "Node … 22 이상이 필요합니다" | 서버를 띄운 Node 가 낮음 → Node 22+ 로 서버 다시 실행 |
 | 찾아오기에 "작업용 Chrome 이 20초 안에 뜨지 않았습니다" | 같은 프로필을 다른 Chrome 이 쓰는 중이거나 Chrome 을 못 찾음 → 작업용 Chrome 창을 닫고 다시, 또는 `KRX_FETCH_CHROME` |
 | 찾아오기가 "찾지 못함: …(추가 인증 필요·로그인 실패)" | 남아 있는 작업용 Chrome 창에서 직접 로그인·인증 → 다시 찾아오기(로그인은 그 프로필에 남음). 아이디·비밀번호는 설정 › LLM 설정 › 증빙 찾아오기 |

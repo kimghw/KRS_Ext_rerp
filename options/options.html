@@ -474,6 +474,7 @@
         아이디·비밀번호는 <b>이 브라우저의 확장 저장소에만</b>(암호화 없음, 다른 PC 로 동기화하지 않음) 저장되고 찾아올 때 이 PC 의 Help 서버로만 갑니다. Claude 에는 보이지 않고 브라우저 손잡이가 로그인 칸에 넣습니다. 여럿이 쓰는 PC 에서는 넣지 마세요.
         아무것도 사거나 바꾸지 않으며(조회·영수증 보기/내려받기만) 회사 시스템(R&amp;D ERP·eClass·RCMS)으로는 가지 않습니다. 다른 웹 사이트에 가는 부분은 저장소의 <code>site-fetch/</code> 폴더에 따로 있습니다(인프런·ChatGPT·Claude·Azure 는 화면 안내 포함). Help 서버를 띄운 Node 가 22 이상이어야 합니다(아래 안내에 이유가 보임). 가맹점·필요 서류는 아래 <b>저장</b>을 눌러야 반영됩니다(저장 버튼은 두 탭 공통).</p>
       <label class="check setting-toggle"><input type="checkbox" id="helpFetch"><span class="setting-copy"><strong>찾아오기 · 자주 사용 등록 표시</strong><span>LLM 연결 시 청구 준비 줄에서 사용할 수 있습니다.</span></span></label>
+      <label class="check setting-toggle"><input type="checkbox" id="helpSubAuto"><span class="setting-copy"><strong>구독 자동 청구 (신청까지)</strong><span>자주 사용 가맹점 중 종류가 <b>구독</b>인 거래가 같은 과제로 신청한 지난 청구와 같은 가맹점이고 금액이 ±20% 안이면, 새 거래가 보일 때 증빙을 찾아와 지난번 청구종류·청구내역(기간은 이번 달로)으로 청구서를 작성하고 신청(결재요청)까지 합니다. 내 카드만, 증빙을 못 찾으면 멈춥니다. 처음 한 번은 직접 청구해야 다음부터 자동입니다.</span></span></label>
       <p id="fetchLlmNotice" class="llm-notice" hidden></p>
     </section>
 

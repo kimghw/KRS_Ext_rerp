@@ -17,6 +17,7 @@
 | `cdp.mjs` | 브라우저 손잡이 — Claude 가 쓰는 유일한 명령 `node cdp.mjs <명령>` (look · click · login · pdf · capture · download …, `node cdp.mjs help`) |
 | `prompt.js` | 요청 정리(`clean`) · Claude 에 줄 규칙(`SYSTEM`)과 글(`build`) · 결과 검사(`parse`) · 사이트 안내 고르기 |
 | `sites/*.md` | 사이트별 화면 안내(첫 줄 `hosts:` 에 맞는 주소면 프롬프트에 붙음) — 인프런·ChatGPT·Claude·Azure. krs-web-agents 의 수집 지식(`references/인프런_교육증빙수집.md` · `references/구독결제포털_영수증수집.md`)에서 옮기고 실제 찾아오기로 고침 |
+| `azure-api.js` | Azure 인보이스 지름길(2026-11-19): 가맹점 이름의 G 번호로 Azure 청구 API(`management.azure.com`)에서 인보이스 PDF 를 곧바로 받음 — 브라우저·Claude 없이. 이 PC 의 `az login` 토큰을 빌림(사내망 TLS 검사 때문에 PDF 는 OS 인증서 저장소도 믿고 받음). 못 하면 포털 화면 경로로 넘어감 |
 | `run.js` | 단독 실행: 확장·서버 없이 한 번 돌려 봄 |
 
 ## 단독 실행

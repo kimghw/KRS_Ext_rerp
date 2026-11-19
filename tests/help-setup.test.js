@@ -12,7 +12,7 @@ const test = (name, fn) => { n++; try { fn(); console.log('ok', name); } catch (
 
 test('기본 주소·포트와 핵심 절차가 들어 있다', () => {
   const p = S.prompt({});
-  for (const s of ['http://127.0.0.1:8106/health', '-LocalPort 8106', 'node help-server/server.js', 'CLAUDE.md', 'node --version', 'git --version', 'claude --version', 'claude auth status', 'KRX_HELP_PORT', '하지 말 것', '커밋·푸시']) assert(p.includes(s), `없음: ${s}`);
+  for (const s of ['http://127.0.0.1:8106/health', '-LocalPort 8106', 'node help-server/server.js', 'CLAUDE.md', 'node --version', 'git --version', 'claude --version', 'claude auth status', 'KRX_HELP_PORT', 'az account show', 'az login', '하지 말 것', '커밋·푸시']) assert(p.includes(s), `없음: ${s}`);
   assert(p.startsWith('[KR eClass + R&D ERP 현황 확장'));
   assert(p.includes('보낸 곳: 툴바 팝업 Help Chat'));
   assert(!p.includes('(확장이 본 상태'), '이유가 없으면 그 괄호도 없음');
