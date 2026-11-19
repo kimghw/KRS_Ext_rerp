@@ -88,6 +88,19 @@ test('remember: 신청됨이 된 구독 거래만 지난 청구로 · 더 옛 �
   assert.strictEqual(store.subClaimHist['s-az|2026-0063-01'].appr, '00301111');
 });
 
+test('forget: 없어진 청구(임시저장 삭제 · ERP 에서 결의서 삭제)는 지난 청구에서 무르고 그 전 것을 되돌림', async () => {
+  reset();
+  const e = { key: 'k', appr: '00301111', prjNo: '2026-0063-01', shop: 'Microsoft-G190457040', amount: 603566, usedDate: '20261009', type: '연구실 운영비', ptcl: '사용료', run: { state: 'applied', reqNo: 'R1' } };
+  await A.remember(e);
+  await A.remember(Object.assign({}, e, { appr: '00403260', amount: 606159, usedDate: '20261109', run: { state: 'applied', reqNo: 'R2' } }));
+  assert.strictEqual(store.subClaimHist['s-az|2026-0063-01'].appr, '00403260');
+  assert.strictEqual(await A.forget('nope'), false);
+  assert.strictEqual(await A.forget('00403260'), true);
+  assert.strictEqual(store.subClaimHist['s-az|2026-0063-01'].appr, '00301111', '그 전 청구로 되돌림');
+  assert.strictEqual(await A.forget('00301111'), true);
+  assert.strictEqual(store.subClaimHist['s-az|2026-0063-01'], undefined);
+});
+
 test('scan: 지난 청구와 같으면 채우기 → 찾아오기 → 작성+신청, 청구내역 기간은 인보이스 기준 · 다시 돌려도 한 번만', async () => {
   reset();
   store.subClaimHist = { 's-az|2026-0063-01': HISTV };
