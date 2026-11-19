@@ -118,6 +118,7 @@ async function refresh(force, opts) {
       // 청구 준비(패널에서 고른 청구종류·첨부 파일): 임시저장·신청 상태를 ERP 결의서 목록과 맞춘 뒤, 미청구 목록에서 사라진 거래의 항목은 7일 뒤, 신청까지 끝난 항목은 하루 뒤 정리 (lib/prep-store.js)
       if (!data.loginRequired && !data.error && data.memberFilter !== 'no-id') {
         try { await syncSlipStatus(settings); } catch (e) {}
+        try { await dropGoneSlips(settings, prepKeysOf(data)); } catch (e) {}
         try { await KRX_PREP_STORE.cleanup(prepKeysOf(data)); } catch (e) {}
         KRX_SUB_AUTO.scan(data).catch(() => {});   // 구독 자동 청구 (lib/sub-auto.js): 지난번과 같은 구독 거래면 찾아오기 → 작성+신청 — 몇 분 걸리므로 기다리지 않음
       }
@@ -175,6 +176,29 @@ async function syncSlipStatus(settings) {
         await KRX_PREP_STORE.setRun(key, Object.assign({}, run, { state: 'saved', stage: '', ts: Date.now(), msg: `R&D ERP 에서 신청이 취소되어 다시 작성중 (${where})`, saved: true }));
       }
     }
+  }
+}
+
+/* 임시저장·신청됨으로 기록된 항목인데 그 거래가 미청구 목록에 다시 나와 있으면(R&D ERP 에서 신청 취소 뒤 결의서를 지웠거나 청구내역 행을 직접 삭제) 결의서의 청구내역(rexpe_0001_01_r018
+ * {USEFAC_SEQ_NO, PRJ_NO, REQ_CNT} → REC[{REQ_SEQ_NO …}])을 읽어, 그 청구번호 행이 없으면 run 을 지워 작성 전으로 돌린다 — 안 그러면 패널이 없는 결의서에 "신청"만 보여
+ * "신청할 청구내역이 없습니다 (결의서가 비어 있음)" 로 계속 실패한다(2026-11-19 실측: 결의서 49차가 ERP 에서 지워진 뒤). 내역 추가 직후의 목록 지연과 겹치지 않게 1분 지난 기록만, 조회가 실패하면 그대로 둔다.
+ * 그 거래로 남긴 구독 "지난 청구"(subClaimHist)도 무른다 — 없어진 청구를 근거로 같은 거래를 자동 청구하지 않게 */
+async function dropGoneSlips(settings, liveKeys) {
+  const adv = (settings && settings.adv) || {};
+  for (const e of Object.values(await KRX_PREP_STORE.loadMeta())) {
+    const r = e && e.run;
+    if (!r || r.state === 'running' || !wasSaved(r) || !e.prjNo || !liveKeys.has(e.key)) continue;
+    const reqCnt = String(r.reqCnt || '').trim(), reqNo = String(r.reqNo || '').trim();
+    if (!reqCnt || Date.now() - (Number(r.ts) || 0) < 60000) continue;
+    let recs = null;
+    try { const d = await KRX_API.call('rexpe_0001_01_r018', { USEFAC_SEQ_NO: adv.usefacSeqNo || '10', PRJ_NO: e.prjNo, REQ_CNT: reqCnt }); recs = Array.isArray(d && d.REC) ? d.REC : null; } catch (x) { continue; }
+    if (!recs) continue;
+    if (reqNo ? recs.some((x) => String(x.REQ_SEQ_NO || '').trim() === reqNo) : recs.length) continue;   // 아직 결의서에 있음
+    const cur = (await KRX_PREP_STORE.loadMeta())[e.key];
+    if (!cur || !cur.run || cur.run.ts !== r.ts) continue;   // 그 사이 다시 실행됨
+    if (r.tabId != null) { try { await chrome.tabs.remove(r.tabId); } catch (x) {} }
+    await KRX_PREP_STORE.setRun(e.key, null);
+    try { await KRX_SUB_AUTO.forget(e.appr); } catch (x) {}
   }
 }
 
@@ -271,6 +295,7 @@ async function prepRunResult(msg, sender) {
   const final = msg.final !== false;
   if (state === 'deleted') {
     if (key) await KRX_PREP_STORE.setRun(key, null);
+    try { await KRX_SUB_AUTO.forget(String(msg.appr || (key || '').split('|')[0] || '')); } catch (x) {}   // 지워진 청구는 구독 "지난 청구" 에서도 무름
     if (tabId != null) setTimeout(() => { try { chrome.tabs.remove(tabId).catch(() => {}); } catch (x) {} }, 2500);
     chrome.storage.local.remove(CACHE_KEY).then(() => refresh(true)).catch(() => {});
     return { ok: true, key };

@@ -1313,6 +1313,10 @@
     if (stopped) return;
     const slip = slipStatus();
     if (slip.locked) { setSt('apply', `이미 ${slip.nm || '신청'} 상태입니다`); report('applied', `${lockedMsg(slip)} — 다시 신청할 필요가 없습니다`, prepSaved || {}); return; }   // 화면에서 직접 신청했거나 지난 신청 보고를 놓친 경우
+    if (!listRows().length && !hasStep('add') && !slip.cd) {   // 신청만: 저장해 둔 결의서가 ERP 에 없음(승인구분도 목록도 빈 값 — 신청 취소 뒤 지웠거나 행을 직접 삭제) → 작성 전으로 돌림 (2026-11-19)
+      setSt('apply', '저장된 결의서가 R&D ERP 에 없습니다 — 다시 작성하세요', true);
+      report('deleted', `결의서 ${slipCnt()}차가 R&D ERP 에 없습니다(삭제됨) — 준비 항목을 작성 전으로 돌립니다`); return;
+    }
     if (!listRows().length) { setSt('apply', '신청할 청구내역이 없습니다', true); report('failed', '신청할 청구내역이 없습니다 (결의서가 비어 있음)'); return; }
     const btn = document.getElementById('btn_apprProc');
     if (!btn || !visible(btn)) { setSt('apply', '"신청" 버튼이 없습니다', true); report('failed', `"신청" 버튼이 없습니다 (승인구분 ${slip.nm || slip.cd || '없음'} — 신청할 수 없는 상태)`); return; }
