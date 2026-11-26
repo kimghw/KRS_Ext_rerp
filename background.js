@@ -577,7 +577,7 @@ async function patchCacheHrPay(hrPay) {
 }
 
 chrome.runtime.onInstalled.addListener(() => {   // 설치/업데이트/재로드 시 이전 캐시를 버리고 새로 조회
-  KRX_GIT.reset().catch(() => {});   // 제목 줄 업데이트 단추의 받은 뒤 ↻ 표시(storage.local.gitStatus.reload)를 지움 — 다시 올라왔으니 다음 조회에서 새로 확인 (lib/gitsync.js, 2026-10-23)
+  KRX_GIT.reset().catch(() => {});   // 제목 줄 업데이트 단추의 받은 뒤 ✓(받기 완료 — 다시 불러오기 대기, storage.local.gitStatus.reload)를 지움 — 다시 올라왔으니 다음 조회에서 새로 확인 (lib/gitsync.js, 2026-10-23)
   chrome.storage.local.remove([CACHE_KEY, 'hrDiag'])
     .then(ensureHrRules)
     .then(injectBridgeIntoOpenErpTabs)
@@ -1544,7 +1544,7 @@ async function gitCheck(force) {
 async function gitPull() {
   const url = KRX_LLM.baseUrl(((await KRX_SETTINGS.load()).help || {}).url);
   const r = await KRX_GIT.pull(url);
-  if (r.restart) setTimeout(() => { KRX_LLM.probe(url, true).then((st) => { if (st.ok && st.git) KRX_GIT.check(st.url, true).catch(() => {}); }).catch(() => {}); }, 6000);
+  if (r.restart) setTimeout(() => { KRX_LLM.probe(url, true).then((st) => { if (st.ok && st.git) KRX_GIT.check(st.url, true, { quiet: true }).catch(() => {}); }).catch(() => {}); }, 6000);   // quiet: 받기 완료(✓) 뒤라 깜박이지 않고 ✓ 도 그대로 (2026-11-26)
   return r;
 }
 
@@ -1609,8 +1609,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'prepFileOpen': await chrome.tabs.create({ url: chrome.runtime.getURL(`popup/file.html#${encodeURIComponent(String(msg.id || ''))}`) }); return { ok: true };   // 파일 칩 이름 클릭 → 새 탭에서 보기 (eClass 패널·사이드 패널·팝업 모두 여기로)
       case 'teamsProbe': return await KRX_TEAMS.probe(msg.url || ((await KRX_SETTINGS.load()).teams || {}).mcpUrl, !!msg.force);   // 팀즈 MCP 연결 확인 — 설정 페이지 · 참여연구원 변경 탭. 결과는 storage.local.teamsStatus
       case 'gitCheck': return await gitCheck(!!msg.force);     // 패널 제목 줄 업데이트 단추(lib/gitsync.js): GitHub 새 커밋 다시 확인 (force 면 서버가 받아 오기부터) → storage.local.gitStatus (2026-10-23)
-      case 'gitPull': return await gitPull();                   // 받기(Help 서버 POST /git/pull, git pull --ff-only) → gitStatus(확장 파일이 바뀌었으면 reload 표시 ↻) · 서버 파일이 바뀌어 서버가 스스로 다시 뜨면 몇 초 뒤 LLM 연결을 다시 확인
-      case 'gitReload': setTimeout(() => chrome.runtime.reload(), 150); return { ok: true };   // 받은 것을 반영 — 사용자가 ↻ 단추를 눌렀을 때만 (저절로 다시 올리지 않음, 2026-10-22 사용자 지정)
+      case 'gitPull': return await gitPull();                   // 받기(Help 서버 POST /git/pull, git pull --ff-only) → gitStatus(받기 완료 ✓ — 확장 파일이 바뀌었으면 reload 표시와 함께) · 서버 파일이 바뀌어 서버가 스스로 다시 뜨면 몇 초 뒤 LLM 연결을 다시 확인
+      case 'gitReload': setTimeout(() => chrome.runtime.reload(), 150); return { ok: true };   // 받은 것을 반영 — 사용자가 받기 완료(✓) 단추·확장 새로고침을 눌렀을 때만 (저절로 다시 올리지 않음, 2026-10-22 사용자 지정)
       case 'llmProbe': return await KRX_LLM.probe(msg.url, !!msg.force);   // LLM(Help 서버) 연결 확인 — 설정 페이지 LLM 설정 탭(연결 확인 · 주기 확인). 결과는 storage.local.llmStatus 에도 (lib/llm.js)
       case 'prepSetFileKind': return { ok: true, entry: await KRX_PREP_STORE.setFileKind(String(msg.key || ''), String(msg.id || ''), String(msg.kind || '')) };   // 첨부 파일 종류 → 이름 바꾸기
       case 'prepRemoveFile': return { ok: true, entry: await KRX_PREP_STORE.removeFile(String(msg.key || ''), String(msg.id || '')) };

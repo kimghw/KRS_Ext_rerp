@@ -1673,16 +1673,18 @@ html.krext-only .plusbar { padding: 8px 32px; background: #f3f6fa; border-top-co
 }
 
 /* 제목 줄 git 아이콘(lib/gitsync.js button — kr_ext_workspace 와 같게, 2026-11-04): Help 서버가 닿으면 늘 보임. 같으면 그냥 로고, 확인 실패는 흐린 로고,
- * new·reload 는 켜진 색(귀퉁이 새 커밋 수 · ↻), blocked·diverged 는 빨간 귀퉁이 수(누르면 다시 확인, 풍선 말에 까닭), busy(확인·받는 중)는 깜박임 */
+ * new·reload·done 은 켜진 색(귀퉁이 새 커밋 수 · 받기 완료는 초록 ✓ — 2026-11-26), blocked·diverged 는 빨간 귀퉁이 수(누르면 다시 확인, 풍선 말에 까닭), busy(확인·받는 중)는 깜박임 */
 .krext-btn-git { position: relative; overflow: visible; }
 .krext-btn-git.krext-git-error svg { opacity: .45; }
 .krext-btn-git.krext-git-busy svg { animation: krext-git-pulse .7s ease-in-out infinite alternate; }
 @keyframes krext-git-pulse { to { opacity: .3; } }
-.krext-btn-git.krext-git-new, .krext-btn-git.krext-git-reload { background: rgba(255,255,255,.3); border-color: #fff; }
-.krext-panel.krext-inline .krext-btn-git.krext-git-new, .krext-panel.krext-inline .krext-btn-git.krext-git-reload { background: #e3edfb; border-color: #b7cdf0; color: #1a5fb4; }
-.krext-git-new .krext-git-count, .krext-git-reload .krext-git-count { background: #1a73e8; }
-/* 본문 맨 위 알림 줄(lib/gitsync.js notice): 받은 것을 반영하려면 확장 새로고침 */
-.krext-msg.krext-git-note { display: flex; align-items: center; gap: 8px; background: #fff6dd; border: 1px solid #f0d58a; }
+.krext-btn-git.krext-git-new, .krext-btn-git.krext-git-reload, .krext-btn-git.krext-git-done { background: rgba(255,255,255,.3); border-color: #fff; }
+.krext-panel.krext-inline .krext-btn-git.krext-git-new { background: #e3edfb; border-color: #b7cdf0; color: #1a5fb4; }
+.krext-panel.krext-inline .krext-btn-git.krext-git-reload, .krext-panel.krext-inline .krext-btn-git.krext-git-done { background: #e6f4ea; border-color: #a8dab5; color: #137333; }
+.krext-git-new .krext-git-count { background: #1a73e8; }
+.krext-git-reload .krext-git-count, .krext-git-done .krext-git-count { background: #1e8e3e; }
+/* 본문 맨 위 알림 줄(lib/gitsync.js notice): ✓ 받기 완료 — 반영하려면 확장 새로고침 (완료라 초록, 2026-11-26) */
+.krext-msg.krext-git-note { display: flex; align-items: center; gap: 8px; background: #e6f4ea; border: 1px solid #a8dab5; color: #0d652d; }
 .krext-msg.krext-git-note > span { flex: 1; min-width: 0; }
 .krext-msg.krext-git-note > button { flex: none; }
 /* 제목 줄 구름(공유 (Plus) 켜기/끄기 — lib/render.js plusBtn, 2026-10-26): 켜짐은 krext-on, 꺼짐은 흐림, 마지막 동기화 실패면 귀퉁이 빨간 점 */

@@ -1,7 +1,7 @@
 /* GitHub 새 커밋 확인·받기 테스트 — 서버 쪽(help-server/gitsync.js)과 확장 쪽(lib/gitsync.js).
  * 앞부분은 임시 폴더에 진짜 저장소를 만든다 — GitHub 대신 맨 저장소(origin) 하나와 그것을 받은 둘(here = 확장 폴더, there = 다른 PC).
  * there 에서 올린 커밋을 here 가 알아보는지, 빨리 감기로만 받는지(겹침·갈라짐은 거절), 받은 뒤 확장 다시 불러오기·서버 다시 띄우기가 필요한지를 본다.
- * 뒷부분은 확장 쪽 — 상태에 따른 단추 모양(view·button·act), 백그라운드의 확인(check: 10분 캐시·저장소)·받기(pull: busy → reload 표시 / 실패 → pullError). chrome·fetch 는 가짜.
+ * 뒷부분은 확장 쪽 — 상태에 따른 단추 모양(view·button·act), 백그라운드의 확인(check: 10분 캐시·저장소)·받기(pull: busy → 받기 완료 ✓(reload 표시와 함께일 수도) / 실패 → pullError). chrome·fetch 는 가짜.
  * 실행: node tests/gitsync.test.js */
 globalThis.self = globalThis;
 const path = require('path');
@@ -153,7 +153,7 @@ test('확장: 상태가 없거나 서버가 닿지 않으면 단추가 없고, �
   assert.ok(h.includes('새 커밋 3개') && h.includes('abc1234 패널 고침') && h.includes('고치고 있는 파일 1개는 그대로'), h);
   assert.ok(!h.includes('disabled'));
 });
-test('확장: 겹침·갈라짐은 흐린 단추(누르면 다시 확인), 받는 중은 돌아가는 단추(눌러도 아무것도), 받은 뒤는 ↻(누르면 다시 불러오기)', () => {
+test('확장: 겹침·갈라짐은 흐린 단추(누르면 다시 확인), 받는 중은 깜박이는 단추(눌러도 아무것도), 받은 뒤는 초록 ✓ 받기 완료(누르면 다시 불러오기)', () => {
   const blocked = { git: { ok: true, behind: 1, ahead: 0, upstream: 'origin/main', commits: [], overlap: ['lib/render.js'] } };
   assert.strictEqual(K.view(blocked.git).mode, 'blocked'); assert.ok(K.button(blocked).includes('krext-git-blocked'));
   assert.ok(K.view(blocked.git).title.includes('고치고 있는 파일과 겹쳐 지금은 받을 수 없습니다(lib/render.js)'));
@@ -164,11 +164,25 @@ test('확장: 겹침·갈라짐은 흐린 단추(누르면 다시 확인), 받�
   assert.strictEqual(K.view(busy.git).mode, 'busy'); assert.ok(K.button(busy).includes('disabled') && K.button(busy).includes('krext-git-busy')); assert.strictEqual(K.act(busy), null);
   assert.strictEqual(K.view({ ok: true, busy: 'check' }).title, 'GitHub 새 커밋 확인 중…');
   const rl = { git: { ok: true, reload: true, reloadText: 'GitHub 에서 커밋 2개를 받았습니다(a → b, 파일 3개)' } };
-  assert.strictEqual(K.view(rl.git).mode, 'reload'); assert.ok(K.button(rl).includes('krext-git-reload') && K.button(rl).includes('받았습니다') && K.button(rl).includes('<span class="krext-git-count">↻</span>')); assert.deepStrictEqual(K.act(rl), { type: 'gitReload' });
+  assert.strictEqual(K.view(rl.git).mode, 'reload'); assert.ok(K.button(rl).includes('krext-git-reload') && K.button(rl).includes('받았습니다') && K.button(rl).includes('<span class="krext-git-count">✓</span>')); assert.deepStrictEqual(K.act(rl), { type: 'gitReload' });
+  assert.ok(K.view(rl.git).title.startsWith('받기 완료 — GitHub 에서 커밋 2개를 받았습니다'), K.view(rl.git).title);
   const note = K.notice(rl);
-  assert.ok(note.includes('krext-git-note') && note.includes('data-act="git"') && note.includes('확장 새로고침') && note.includes('커밋 2개를 받았습니다'), note);
+  assert.ok(note.includes('krext-git-note') && note.includes('data-act="git"') && note.includes('확장 새로고침') && note.includes('✓ 받기 완료') && note.includes('커밋 2개를 받았습니다'), note);
   assert.deepStrictEqual(K.act({ git: { ok: true, behind: 2, ahead: 0, commits: [], overlap: [] } }), { type: 'gitPull' });
-  assert.strictEqual(K.view({ ok: false, reload: true }).mode, 'reload', '서버가 끊겨도 받은 것의 ↻ 는 남는다');
+  assert.strictEqual(K.view({ ok: false, reload: true }).mode, 'reload', '서버가 끊겨도 받은 것의 ✓(다시 불러오기 대기)는 남는다');
+});
+test('확장: 받기 완료(done)는 초록 ✓ — 10분 동안, 누르면 다시 확인. 오래된 busy(워커가 죽어 남은 것)는 풀린다', () => {
+  const now = Date.now();
+  const dn = { git: { ok: true, behind: 0, ahead: 0, upstream: 'origin/main', done: { at: now, text: '이미 GitHub 과 같습니다.' } } };
+  const v = K.view(dn.git);
+  assert.deepStrictEqual([v.mode, v.count], ['done', '✓']); assert.ok(v.title.startsWith('받기 완료 (') && v.title.includes('이미 GitHub 과 같습니다.'), v.title);
+  assert.ok(K.button(dn).includes('krext-git-done') && K.button(dn).includes('<span class="krext-git-count">✓</span>') && !K.button(dn).includes('disabled'));
+  assert.deepStrictEqual(K.act(dn), { type: 'gitCheck', force: true }); assert.strictEqual(K.notice(dn), '', '다시 불러올 것이 없으면 알림 줄은 없다');
+  assert.strictEqual(K.view({ ok: true, behind: 0, done: { at: now - K.CHECK_MS - 1000, text: 'x' } }).mode, 'same', '10분이 지나면 그냥 로고');
+  assert.strictEqual(K.view({ ok: true, behind: 2, commits: [], overlap: [], done: { at: now, text: 'x' } }).mode, 'new', '그 사이 새 커밋이 생기면 새 커밋이 먼저');
+  const stale = { git: { ok: true, behind: 1, ahead: 0, commits: [], overlap: [], busy: 'pull', busyAt: now - 3 * 60000 } };
+  assert.strictEqual(K.view(stale.git).mode, 'new', '3분 넘은 받는 중은 끝난 것으로'); assert.deepStrictEqual(K.act(stale), { type: 'gitPull' });
+  assert.strictEqual(K.view({ ok: true, behind: 1, busy: 'pull', busyAt: now - 5000 }).mode, 'busy');
 });
 test('확장: 받은 결과의 말', () => {
   assert.deepStrictEqual(K.said(null), { ok: false, reload: false, text: 'GitHub 에서 받지 못했습니다 — Help 서버가 답하지 않았습니다' });
@@ -202,12 +216,12 @@ test('확장(백그라운드): 확인은 GET /git 을 상태로 바꿔 저장하
   const bad = await K.check(URL0, true);
   assert.deepStrictEqual([bad.ok, !!bad.unreachable, K.view(bad).mode], [false, false, 'error'], '서버가 답한 실패는 흐린 단추로 남는다');
 });
-test('확장(백그라운드): 서버가 없거나 이전 버전이면 offline 이 상태를 비운다 — 받은 것의 ↻ 표시는 남긴다', async () => {
+test('확장(백그라운드): 서버가 없거나 이전 버전이면 offline 이 상태를 비운다 — 받은 것의 ✓(다시 불러오기 대기) 표시는 남긴다', async () => {
   const o = await K.offline(URL0, '이전 버전 Help 서버');
   assert.deepStrictEqual([o.ok, o.error], [false, '이전 버전 Help 서버']);
   assert.strictEqual(K.button({ git: store.gitStatus }), '');
 });
-test('확장(백그라운드): 받기 — 받는 동안 busy 를 저장하고, 확장 파일이 있으면 reload 표시, 없으면 다시 확인, 실패면 pullError', async () => {
+test('확장(백그라운드): 받기 — 받는 동안 busy 를 저장하고, 끝나면 다시 확인하지 않고 곧바로 받기 완료(✓, 확장 파일이 있으면 reload 표시와 함께), 실패면 깜박임 없이 다시 확인해 pullError', async () => {
   reset();
   // 먼저 새 커밋 2개인 상태를 만든다
   replies = [{ ok: true, branch: 'main', upstream: 'origin/main', ahead: 0, behind: 2, commits: [{ hash: 'a', subject: '하나' }], dirty: 0, overlap: [] }];
@@ -221,24 +235,55 @@ test('확장(백그라운드): 받기 — 받는 동안 busy 를 저장하고, �
   assert.deepStrictEqual([r.ok, r.reload, r.restart], [true, true, '']); assert.ok(r.text.startsWith('GitHub 에서 커밋 2개를 받았습니다(aaaaaaa → bbbbbbb, 파일 1개) — 단추를 한 번 더'));
   assert.deepStrictEqual(seen, ['busy', 'reload']);
   assert.strictEqual(store.gitStatus.reload, true); assert.strictEqual(store.gitStatus.pulled.fileCount, 1);
+  assert.ok(store.gitStatus.done && store.gitStatus.done.at > 0 && store.gitStatus.done.text.startsWith('GitHub 에서 커밋 2개를 받았습니다'));
+  assert.strictEqual(calls.length, 2, '받은 뒤 다시 확인하지 않는다');
   // reload 표시가 있는 동안은 확인도 받기도 하지 않는다
   const before = calls.length;
   assert.strictEqual((await K.check(URL0, true)).reload, true); assert.strictEqual((await K.pull(URL0)).reload, true); assert.strictEqual(calls.length, before);
   // 확장이 다시 올라오면(background onInstalled → reset) ↻ 표시가 지워지고 다음 확인부터 새로
   await K.reset();
   assert.strictEqual('gitStatus' in store, false); assert.strictEqual(await K.load(), null);
-  // 2) 서버·문서만 바뀜 → reload 아님, 서버가 다시 뜨므로(restart) 지금은 다시 묻지 않고 같음으로 둔다
+  // 2) 서버·문서만 바뀜 → reload 아님, 다시 묻지 않고 받기 완료(✓)로 둔다
   reset();
   replies = [{ ok: true, branch: 'main', upstream: 'origin/main', ahead: 0, behind: 1, commits: [{ hash: 'c', subject: '서버' }], dirty: 0, overlap: [] }];
   await K.check(URL0, true);
   replies = [{ ok: true, from: 'bbbbbbb', to: 'ccccccc', pulled: 1, files: ['help-server/server.js'], fileCount: 1, reload: false, server: true, restart: 'now' }];
   r = await K.pull(URL0);
   assert.deepStrictEqual([r.ok, r.reload, r.restart], [true, false, 'now']); assert.ok(r.text.includes('Help 서버는 스스로 다시 뜹니다'));
-  assert.strictEqual(calls.length, 2, '서버가 다시 뜨는 중이라 다시 묻지 않음'); assert.strictEqual(K.view(store.gitStatus).mode, 'same'); assert.strictEqual(store.gitStatus.busy, '');
+  assert.strictEqual(calls.length, 2, '받은 뒤 다시 묻지 않음'); assert.strictEqual(K.view(store.gitStatus).mode, 'done'); assert.strictEqual(store.gitStatus.busy, '');
+  assert.strictEqual(store.gitStatus.upstream, 'origin/main'); assert.ok(store.gitStatus.done.text.includes('Help 서버는 스스로 다시 뜹니다'));
+  // 서버가 다시 뜬 뒤의 조용한 확인(백그라운드 gitPull 의 6초 뒤) — 깜박이지 않고 ✓ 도 그대로
+  const quietSeen = [];
+  listeners.push((ch) => { if (ch.gitStatus) quietSeen.push(K.view(ch.gitStatus.newValue).mode); });
+  replies = [{ ok: true, branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, commits: [], dirty: 0, overlap: [] }];
+  await K.check(URL0, true, { quiet: true });
+  assert.strictEqual(calls[2].url, `${URL0}/git?fetch=1`); assert.ok(!quietSeen.includes('busy'), quietSeen.join()); assert.strictEqual(K.view(store.gitStatus).mode, 'done');
+  // 사용자가 ✓ 를 누른 확인은 깜박이고 ✓ 를 지운다
+  quietSeen.length = 0;
+  replies = [{ ok: true, branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, commits: [], dirty: 0, overlap: [] }];
+  await K.check(URL0, true);
+  assert.deepStrictEqual(quietSeen, ['busy', 'same']);
+  // 서버가 잠깐 끊겨도(offline) ✓ 는 들고 있다가 다시 닿으면 보인다
+  reset(); await K.reset();
+  replies = [{ ok: true, from: 'c', to: 'd', pulled: 1, files: ['README.md'], fileCount: 1, reload: false, server: false }];
+  await K.pull(URL0);
+  assert.strictEqual(K.view(store.gitStatus).mode, 'done');
+  await K.offline(URL0, '연결 안 됨');
+  assert.strictEqual(K.button({ git: store.gitStatus }), ''); assert.ok(store.gitStatus.done);
+  replies = [{ ok: true, branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, commits: [], dirty: 0, overlap: [] }];
+  await K.check(URL0, false);
+  assert.strictEqual(K.view(store.gitStatus).mode, 'done');
+  // 3) 를 위한 상태 — 새 커밋 1개
+  replies = [{ ok: true, branch: 'main', upstream: 'origin/main', ahead: 0, behind: 1, commits: [{ hash: 'c', subject: '서버' }], dirty: 0, overlap: [] }];
+  await K.check(URL0, true);
+  calls = calls.slice(0, 2);   // 아래 calls[3](실패 뒤 다시 확인) 자리 맞춤 — 받기가 calls[2]
   // 3) 실패 — 다시 확인하고 그 까닭을 pullError 에
   replies = [{ ok: false, error: 'GitHub 인증이 필요합니다 — 터미널에서 한 번 git pull 해 로그인해 두세요.' }, { ok: true, branch: 'main', upstream: 'origin/main', ahead: 0, behind: 1, commits: [{ hash: 'c', subject: '서버' }], dirty: 0, overlap: [] }];
+  const failSeen = [];
+  listeners.push((ch) => { if (ch.gitStatus) failSeen.push(K.view(ch.gitStatus.newValue).mode); });
   r = await K.pull(URL0);
   assert.strictEqual(r.ok, false); assert.ok(r.text.includes('인증이 필요합니다'));
+  assert.strictEqual(failSeen.lastIndexOf('busy'), 0, `받는 중 다음엔 깜박이지 않는다: ${failSeen.join()}`);
   assert.strictEqual(calls[3].url, `${URL0}/git?fetch=1`, '실패 뒤 다시 확인');
   const v = K.view(store.gitStatus);
   assert.strictEqual(v.mode, 'new'); assert.ok(v.title.startsWith('GitHub 에서 받지 못했습니다 — GitHub 인증이 필요합니다'), v.title);
