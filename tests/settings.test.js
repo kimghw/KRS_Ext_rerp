@@ -171,4 +171,18 @@ test('expenseUseItems — 지출 내용 → 빠른 선택 항목(표시이름 �
   const D = S.DEFAULTS.claimHelper, dp = D.quickPicks.map((l) => { const [label, kw] = l.split('='); return { label, kw: kw || label }; });
   assert.strictEqual(S.expenseUseItems(D.expenseUses, dp).length, D.expenseUses.length, '기본 지출 내용은 모두 기본 빠른 선택에 이어짐');
 });
+test('MIG-12 monthsBack — 기본 3개월, monthsRev 없는 저장분의 옛 기본값 6 은 3 으로 한 번만, 사용자가 바꾼 값·monthsRev 1 저장분은 그대로 (2026-11-26)', () => {
+  assert.strictEqual(S.DEFAULTS.monthsBack, 3);
+  assert.ok(!('monthsRev' in S.DEFAULTS), 'DEFAULTS 에는 monthsRev 없음');
+  let s = S.fromStored({});
+  assert.deepStrictEqual([s.monthsBack, s.monthsRev], [3, S.MONTHS_REV]);
+  s = S.fromStored({ monthsBack: 6, monthsForward: 1 });   // 옛 기본값을 통째로 저장한 것
+  assert.deepStrictEqual([s.monthsBack, s.monthsRev], [3, S.MONTHS_REV]);
+  s = S.fromStored({ monthsBack: 12 });
+  assert.deepStrictEqual([s.monthsBack, s.monthsRev], [12, S.MONTHS_REV], '6 이 아닌 값은 사용자가 고른 것');
+  s = S.fromStored({ monthsBack: 6, monthsRev: 1 });
+  assert.strictEqual(s.monthsBack, 6, '설정 페이지에서 6 을 골라 저장한 것은 그대로');
+  const stored = { monthsBack: 6 }; S.fromStored(stored);
+  assert.deepStrictEqual(stored, { monthsBack: 6 }, '저장분을 바꾸지 않음');
+});
 console.log(`\n${n} passed${failed ? `, ${failed} failed` : ''}`);

@@ -546,7 +546,8 @@
       selectedCards: Array.from(selected),
       cardFilterList: F.parseList($('cardFilterList').value),
       cardNames: Object.assign({}, cardNames),
-      monthsBack: num('monthsBack', 6),
+      monthsBack: num('monthsBack', 3),
+      monthsRev: S.MONTHS_REV,   // 이 값은 지금 기본값 개정(3개월)까지 본 것 — 사용자가 고른 6 을 migrate 가 다시 3 으로 바꾸지 않게 (lib/settings.js MIG-12)
       monthsForward: num('monthsForward', 1),
       maxProjects: num('maxProjects', 30) || 30,
       refreshMinutes: num('refreshMinutes', 10) || 10,
