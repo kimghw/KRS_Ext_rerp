@@ -151,6 +151,7 @@ async function fetchInvoice(job, input, log, env) {
       item: `Microsoft Azure 사용 요금${period ? ` (${period})` : ''}`,
       matched: `인보이스 ID ${id} = 카드 가맹점 이름의 G 번호 · 문서 날짜 ${day(p.invoiceDate)} · ${facts}`,
       howto: HOWTO,
+      ref: id,   // 인보이스 ID — 구독 자동 청구가 같은 인보이스를 두 거래에 붙이지 않게 (lib/sub-auto.js checkDoc, 2026-11-27)
       files: [{ name, kind: '거래명세서', base: `Azure_인보이스_${id}.pdf`, mime: 'application/pdf', bytes: buf.length, note, url: '', title: `Microsoft Azure 인보이스 ${id}` }],
       missing: [],
       cost: 0,

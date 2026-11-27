@@ -1510,7 +1510,7 @@ async function collectRemove(msg) {
 
 /* 확장 페이지(사이드 패널·팝업·설정)에서 온 메시지인가 — eClass 패널(콘텐츠 스크립트)은 eClass 페이지 DOM 안이라 비밀번호를 받지 않는다 */
 const fromExtPage = (sender) => !!sender && sender.id === chrome.runtime.id && String(sender.url || '').startsWith(chrome.runtime.getURL(''));
-KRX_SUB_AUTO.init({ prepRun });   // 구독 자동 청구: 신청됨이 된 구독 거래를 "지난 청구" 로 기록 + 작성·신청은 패널 버튼과 같은 prepRun
+KRX_SUB_AUTO.init({ prepRun, fetchCards: async (prjNo) => KRX_API.fetchCards(prjNo, await KRX_SETTINGS.load()) });   // fetchCards: 신청 직전 승인번호 확인 — 그 과제의 미청구 목록을 다시 읽음 (2026-11-27)   // 구독 자동 청구: 신청됨이 된 구독 거래를 "지난 청구" 로 기록 + 작성·신청은 패널 버튼과 같은 prepRun
 KRX_PREP_FETCH.resume().catch(() => {});   // 워커가 다시 떴을 때 진행 중이던 찾아오기를 이어서 지켜봄
 try { KRX_SP.sweepWorkers({ chrome }).catch(() => {}); } catch (e) {}   // 지난 워커가 공유 (Plus) 쓰기 도중 끝나 남긴 SharePoint 작업 창(최소화된 XML 페이지)을 거둔다 — writer 가 살아 있을 수 없는 자리(워커 시작)라 안전
 
