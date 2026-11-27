@@ -12,3 +12,7 @@ site-fetch/local.json
 
 # 증빙 찾아오기 사이트 붙이기(fetch-site 스킬)가 시험으로 받은 서류 — node site-fetch/run.js --out site-fetch-out/<이름>
 site-fetch-out/
+
+# 브릿지 실행기(native/install.ps1)가 이 PC 에 맞춰 만드는 것 — node 경로 · 확장 ID
+native/krx-help-host.cmd
+native/com.krs.krx_help.json

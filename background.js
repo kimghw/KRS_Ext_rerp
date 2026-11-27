@@ -80,7 +80,7 @@ async function refresh(force, opts) {
       const gen = settingsGen;
       const settings = await KRX_SETTINGS.load();
       const cache = await getCache();
-      KRX_LLM.probe((settings.help || {}).url, false).then((st) => (st.ok && st.git ? KRX_GIT.check(st.url, false) : KRX_GIT.offline(st.url, st.ok ? '이전 버전 Help 서버' : st.error))).catch(() => {});   // LLM(Help 서버) 연결 상태 → storage.local.llmStatus (패널의 찾아오기 버튼·설정 페이지가 봄). 30초 안이면 마지막 결과. 이어서 GitHub 새 커밋 확인(lib/gitsync.js → storage.local.gitStatus, 10분 안이면 마지막 결과) — 서버가 없거나 이전 버전이면 제목 줄 업데이트 단추를 숨김 (2026-10-23)
+      KRX_LLM.probe((settings.help || {}).url, false).then((st) => { if (!st.ok) helpAutoStart('refresh').catch(() => {}); return st.ok && st.git ? KRX_GIT.check(st.url, false) : KRX_GIT.offline(st.url, st.ok ? '이전 버전 Help 서버' : st.error); }).catch(() => {});   // 서버가 없으면 자동 실행(helpAutoStart — 네이티브 실행기, 2026-11-27)   // LLM(Help 서버) 연결 상태 → storage.local.llmStatus (패널의 찾아오기 버튼·설정 페이지가 봄). 30초 안이면 마지막 결과. 이어서 GitHub 새 커밋 확인(lib/gitsync.js → storage.local.gitStatus, 10분 안이면 마지막 결과) — 서버가 없거나 이전 버전이면 제목 줄 업데이트 단추를 숨김 (2026-10-23)
       const ttl = Math.max(1, KRX_FMT.num(settings.refreshMinutes) || 10) * 60000;
       // 오류로 끝난 결과(예: 재로드 직후 일시적 네트워크 오류)는 TTL 과 상관없이 다시 조회.
       // "로그인 필요"로 끝난 결과도 자동 로그인이 켜져 있으면 RND_SSO_RETRY_MS 뒤부터 다시 조회 — eClass 에 로그인하고 돌아오면 다음 패널 열기/알람에서 SSO 로 이어진다 (실패해도 요청 2개라 가벼움)
@@ -593,7 +593,7 @@ chrome.runtime.onInstalled.addListener(() => {   // 설치/업데이트/재로�
     });
   } catch (e) {}
 });
-chrome.runtime.onStartup.addListener(() => { ensureHrRules(); scheduleAlarm(); getCache().then(updateBadge); });
+chrome.runtime.onStartup.addListener(() => { ensureHrRules(); scheduleAlarm(); getCache().then(updateBadge); helpAutoStart('startup').catch(() => {}); });   // 브라우저를 켜면 Help 서버도 (없으면 · 실행기가 등록돼 있으면)
 
 /* 툴바 아이콘 클릭 → 사이드 패널(기본, 0.8.5) 또는 팝업 창(설정 actionPopup). 둘 다 같은 popup/popup.html 이고 어디에 떴는지는 popup/mode.js 가 가린다.
  * manifest 에는 default_popup 을 두지 않는다(아이콘 클릭이 기본으로 팝업을 열지 않게). 워커가 뜰 때마다·설정이 바뀔 때마다 맞춘다:
@@ -1548,6 +1548,52 @@ async function gitPull() {
   return r;
 }
 
+/* 제목 줄 [서버 실행] 아이콘(Help 서버가 없을 때만, lib/render.js helpStartBtn) — 2026-11-27 사용자 "브릿지가 백그라운드에 실행하게 두고, 서버실행 아이콘을 하나 넣어줘".
+ * 확장은 프로그램을 띄울 수 없으므로 한 번 등록해 둔 네이티브 메시징 호스트(native/host.js, native/install.ps1 — HKCU)에 { cmd: 'start' } 를 보내 서버를 창 없이 떼어 띄우게 하고
+ * (출력은 help-server/logs/server.log), 끝나면 LLM 연결을 다시 확인해 storage.local.llmStatus 를 바꾼다(패널은 onChanged 로 다시 그림).
+ * 호스트가 등록돼 있지 않으면 code 'NOHOST' 와 등록 명령(install — 이 확장의 ID 와 마지막으로 본 저장소 경로 helpRepo 를 넣음)을 돌려준다 → 패널이 클립보드에 복사 */
+const HELP_NATIVE_HOST = 'com.krs.krx_help';
+async function helpStart() {
+  const url = KRX_LLM.baseUrl(((await KRX_SETTINGS.load()).help || {}).url);
+  let r;
+  try {
+    if (!chrome.runtime.sendNativeMessage) throw new Error('nativeMessaging 권한 없음 — 확장을 다시 불러오세요');
+    r = await chrome.runtime.sendNativeMessage(HELP_NATIVE_HOST, { cmd: 'start', url });
+  } catch (e) {
+    const m = String((e && e.message) || e);
+    if (/not found|forbidden|권한 없음/i.test(m)) {
+      const repo = String((await chrome.storage.local.get('helpRepo')).helpRepo || '');
+      const ps1 = repo ? `"${repo.replace(/[\\/]+$/, '')}\\native\\install.ps1"` : '"<확장 폴더>\\native\\install.ps1"';
+      return { ok: false, code: 'NOHOST', error: /forbidden/i.test(m) ? '브릿지 실행기가 다른 확장 ID 로 등록돼 있습니다' : '브릿지 실행기가 이 PC 에 등록돼 있지 않습니다', detail: m, install: `powershell -NoProfile -ExecutionPolicy Bypass -File ${ps1} -ExtensionId ${chrome.runtime.id}`, repo };
+    }
+    return { ok: false, code: 'HOST', error: `브릿지 실행기 오류: ${m}` };
+  }
+  const st = await KRX_LLM.probe(url, true).catch(() => null);
+  if (st && st.ok && st.git) KRX_GIT.check(st.url, false).catch(() => {});
+  return Object.assign({}, r || { ok: false, error: '브릿지 실행기가 답하지 않았습니다' }, { llm: st });
+}
+
+/* Help 서버 자동 실행 (2026-11-27 사용자 "누르지 말고 자동으로 눌러주게해줘야지") — 연결 확인에서 서버가 없으면 [서버 실행] 을 대신 누른다(helpStart).
+ * 언제: 조회(refresh — 패널 열기·알람·설치/재로드)의 연결 확인이 ok 가 아닐 때, 브라우저 시작(onStartup). 설정 help.autoStart(기본 켜짐)를 끄면 안 함.
+ * 너무 자주 띄우지 않게 지난 시도(storage.local.helpAuto)를 보고 KRX_LLM.autoDue 간격 안이면 건너뜀 — 실행기 미등록(NOHOST)은 조용히 넘어가고 제목 줄 아이콘(수동, 등록 명령 복사)이 그대로 남는다 */
+let helpAutoP = null;
+async function helpAutoStart(why) {
+  if (helpAutoP) return helpAutoP;
+  helpAutoP = (async () => {
+    const hp = (await KRX_SETTINGS.load()).help || {};
+    if (hp.autoStart === false) return null;
+    const st = await KRX_LLM.probe(hp.url, false).catch(() => null);
+    if (!st || st.ok || /^거절됨/.test(st.error || '')) return null;   // 연결됨 · 다른 확장에 묶인 서버(403 — 띄워도 소용없음)
+    const prev = (await chrome.storage.local.get('helpAuto')).helpAuto;
+    if (!KRX_LLM.autoDue(prev)) return null;
+    await chrome.storage.local.set({ helpAuto: { at: Date.now(), why, busy: true } });
+    const r = await helpStart().catch((e) => ({ ok: false, code: 'HOST', error: String((e && e.message) || e) }));
+    await chrome.storage.local.set({ helpAuto: { at: Date.now(), why, ok: !!r.ok, code: String(r.code || ''), error: r.ok ? '' : String(r.error || '') } });
+    return r;
+  })();
+  try { return await helpAutoP; } finally { helpAutoP = null; }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     switch (msg && msg.type) {
@@ -1610,6 +1656,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'teamsProbe': return await KRX_TEAMS.probe(msg.url || ((await KRX_SETTINGS.load()).teams || {}).mcpUrl, !!msg.force);   // 팀즈 MCP 연결 확인 — 설정 페이지 · 참여연구원 변경 탭. 결과는 storage.local.teamsStatus
       case 'gitCheck': return await gitCheck(!!msg.force);     // 패널 제목 줄 업데이트 단추(lib/gitsync.js): GitHub 새 커밋 다시 확인 (force 면 서버가 받아 오기부터) → storage.local.gitStatus (2026-10-23)
       case 'gitPull': return await gitPull();                   // 받기(Help 서버 POST /git/pull, git pull --ff-only) → gitStatus(받기 완료 ✓ — 확장 파일이 바뀌었으면 reload 표시와 함께) · 서버 파일이 바뀌어 서버가 스스로 다시 뜨면 몇 초 뒤 LLM 연결을 다시 확인
+      case 'helpStart': return await helpStart();               // 제목 줄 [서버 실행] — 네이티브 호스트(native/host.js)로 Help 서버를 창 없이 띄우고 연결 다시 확인 (2026-11-27)
       case 'gitReload': setTimeout(() => chrome.runtime.reload(), 150); return { ok: true };   // 받은 것을 반영 — 사용자가 받기 완료(✓) 단추·확장 새로고침을 눌렀을 때만 (저절로 다시 올리지 않음, 2026-10-22 사용자 지정)
       case 'llmProbe': return await KRX_LLM.probe(msg.url, !!msg.force);   // LLM(Help 서버) 연결 확인 — 설정 페이지 LLM 설정 탭(연결 확인 · 주기 확인). 결과는 storage.local.llmStatus 에도 (lib/llm.js)
       case 'prepSetFileKind': return { ok: true, entry: await KRX_PREP_STORE.setFileKind(String(msg.key || ''), String(msg.id || ''), String(msg.kind || '')) };   // 첨부 파일 종류 → 이름 바꾸기
