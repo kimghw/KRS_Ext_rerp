@@ -151,7 +151,7 @@ async function fetchInvoice(job, input, log, env) {
       item: `Microsoft Azure 사용 요금${period ? ` (${period})` : ''}`,
       matched: `인보이스 ID ${id} = 카드 가맹점 이름의 G 번호 · 문서 날짜 ${day(p.invoiceDate)} · ${facts}`,
       howto: HOWTO,
-      files: [{ name, kind: '거래명세서', base: `Azure_인보이스_${id}`, mime: 'application/pdf', bytes: buf.length, note, url: '', title: `Microsoft Azure 인보이스 ${id}` }],
+      files: [{ name, kind: '거래명세서', base: `Azure_인보이스_${id}.pdf`, mime: 'application/pdf', bytes: buf.length, note, url: '', title: `Microsoft Azure 인보이스 ${id}` }],
       missing: [],
       cost: 0,
     },
