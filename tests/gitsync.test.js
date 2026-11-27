@@ -190,8 +190,10 @@ test('확장: 받은 결과의 말', () => {
   assert.deepStrictEqual(K.said({ ok: true, pulled: 0 }), { ok: true, reload: false, text: '이미 GitHub 과 같습니다.' });
   const s = K.said({ ok: true, pulled: 2, from: 'aaaaaaa', to: 'bbbbbbb', fileCount: 3, reload: true, server: true, restart: 'later', deps: true });
   assert.strictEqual(s.reload, true);
-  assert.strictEqual(s.text, 'GitHub 에서 커밋 2개를 받았습니다(aaaaaaa → bbbbbbb, 파일 3개) — 단추를 한 번 더 누르면 확장을 다시 불러옵니다(패널이 닫힙니다). Help 서버는 하던 일(채팅·분류·찾아오기)을 마치면 스스로 다시 뜹니다. package.json 이 바뀌었습니다 — 저장소 폴더에서 npm install 을 돌리세요.');
+  assert.strictEqual(s.text, 'GitHub 에서 커밋 2개를 받았습니다(aaaaaaa → bbbbbbb, 파일 3개) — 확장을 곧 저절로 다시 불러옵니다(패널이 닫힙니다 · 청구서 작성 중이면 끝난 뒤, 기다리기 싫으면 ✓ 를 누름). Help 서버는 하던 일(채팅·분류·찾아오기)을 마치면 스스로 다시 뜹니다. package.json 이 바뀌었습니다 — 저장소 폴더에서 npm install 을 돌리세요.');
   assert.strictEqual(K.said({ ok: true, pulled: 1, from: 'a', to: 'b', fileCount: 1, reload: false, server: true, restart: 'now' }).text, 'GitHub 에서 커밋 1개를 받았습니다(a → b, 파일 1개). Help 서버는 스스로 다시 뜹니다.');
+  // 설정 gitAutoReload 끔: 저절로 다시 불러오지 않으므로 "누르면" 말 (2026-11-27)
+  assert.strictEqual(K.said({ ok: true, pulled: 1, from: 'a', to: 'b', fileCount: 1, reload: true }, { auto: false }).text, 'GitHub 에서 커밋 1개를 받았습니다(a → b, 파일 1개) — 단추를 한 번 더 누르면 확장을 다시 불러옵니다(패널이 닫힙니다).');
 });
 test('확장(백그라운드): 확인은 GET /git 을 상태로 바꿔 저장하고, 10분 안의 재요청은 다시 묻지 않으며(force 면 ?fetch=1 로 다시), 같은 모양이면 저장소를 다시 쓰지 않는다', async () => {
   reset();
@@ -232,7 +234,7 @@ test('확장(백그라운드): 받기 — 받는 동안 busy 를 저장하고, �
   replies = [{ ok: true, from: 'aaaaaaa', to: 'bbbbbbb', pulled: 2, files: ['lib/render.js'], fileCount: 1, reload: true, server: false, deps: false }];
   let r = await K.pull(URL0);
   assert.strictEqual(calls[1].url, `${URL0}/git/pull`); assert.strictEqual(calls[1].method, 'POST');
-  assert.deepStrictEqual([r.ok, r.reload, r.restart], [true, true, '']); assert.ok(r.text.startsWith('GitHub 에서 커밋 2개를 받았습니다(aaaaaaa → bbbbbbb, 파일 1개) — 단추를 한 번 더'));
+  assert.deepStrictEqual([r.ok, r.reload, r.restart], [true, true, '']); assert.ok(r.text.startsWith('GitHub 에서 커밋 2개를 받았습니다(aaaaaaa → bbbbbbb, 파일 1개) — 확장을 곧 저절로'));
   assert.deepStrictEqual(seen, ['busy', 'reload']);
   assert.strictEqual(store.gitStatus.reload, true); assert.strictEqual(store.gitStatus.pulled.fileCount, 1);
   assert.ok(store.gitStatus.done && store.gitStatus.done.at > 0 && store.gitStatus.done.text.startsWith('GitHub 에서 커밋 2개를 받았습니다'));

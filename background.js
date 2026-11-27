@@ -298,6 +298,7 @@ async function prepRunResult(msg, sender) {
     try { await KRX_SUB_AUTO.forget(String(msg.appr || (key || '').split('|')[0] || '')); } catch (x) {}   // 지워진 청구는 구독 "지난 청구" 에서도 무름
     if (tabId != null) setTimeout(() => { try { chrome.tabs.remove(tabId).catch(() => {}); } catch (x) {} }, 2500);
     chrome.storage.local.remove(CACHE_KEY).then(() => refresh(true)).catch(() => {});
+    setTimeout(() => gitReloadIfPending().catch(() => {}), 4000);   // 받기 뒤 이 작업을 기다리던 확장 다시 불러오기 (보고·탭 닫기가 끝난 뒤)
     return { ok: true, key };
   }
   const text = String(msg.msg || '') + (state === 'failed' && alerts.length && !String(msg.msg || '').includes(alerts[alerts.length - 1]) ? ` (${alerts[alerts.length - 1]})` : '');
@@ -311,6 +312,7 @@ async function prepRunResult(msg, sender) {
   if (final && state !== 'failed' && tabId != null) setTimeout(() => { try { chrome.tabs.remove(tabId).catch(() => {}); } catch (x) {} }, 2500);
   // 내역 추가된 거래는 미청구 목록에서 빠지므로 다시 조회 (신청 실패라도 임시저장은 됐음). 이미 저장된 상태에서 신청만 실패한 경우는 목록이 그대로라 건너뜀
   if (saved && (state !== 'failed' || !wasSaved(prev))) chrome.storage.local.remove(CACHE_KEY).then(() => refresh(true)).catch(() => {});
+  if (final) setTimeout(() => gitReloadIfPending().catch(() => {}), 4000);   // 받기 뒤 이 작업을 기다리던 확장 다시 불러오기 (보고·탭 닫기가 끝난 뒤)
   return { ok: true, key };
 }
 async function prepFocusTab(key) {
@@ -577,6 +579,7 @@ async function patchCacheHrPay(hrPay) {
 }
 
 chrome.runtime.onInstalled.addListener(() => {   // 설치/업데이트/재로드 시 이전 캐시를 버리고 새로 조회
+  chrome.storage.local.remove('gitReloadPending').catch(() => {}); chrome.alarms.clear(GIT_RELOAD_ALARM).catch(() => {});   // 받기 뒤 기다리던 다시 불러오기는 이제 끝남
   KRX_GIT.reset().catch(() => {});   // 제목 줄 업데이트 단추의 받은 뒤 ✓(받기 완료 — 다시 불러오기 대기, storage.local.gitStatus.reload)를 지움 — 다시 올라왔으니 다음 조회에서 새로 확인 (lib/gitsync.js, 2026-10-23)
   chrome.storage.local.remove([CACHE_KEY, 'hrDiag'])
     .then(ensureHrRules)
@@ -633,7 +636,7 @@ chrome.action.onClicked.addListener((tab) => {
   try { if (chrome.sidePanel && chrome.sidePanel.open && tab && tab.windowId != null) chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {}); } catch (e) {}   // await 없이 먼저 — 제스처가 살아 있을 때
   applySidePanel();
 });
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) { refresh(true).catch(() => {}); shareSync('alarm').catch(() => {}); collectPoll().catch(() => {}); } });   // 자동 갱신 때 공유 (Plus) 도 (켜져 있을 때만 실제 동작)
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) { refresh(true).catch(() => {}); shareSync('alarm').catch(() => {}); collectPoll().catch(() => {}); } else if (a.name === GIT_RELOAD_ALARM) gitReloadIfPending().catch(() => {}); });   // gitReload: 받기 뒤 청구서 작성이 끝나기를 기다리는 확장 다시 불러오기   // 자동 갱신 때 공유 (Plus) 도 (켜져 있을 때만 실제 동작)
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[KRX_SITES.KEY] && Date.now() - sitesSelfAt > 3000) {   // 자주 사용 가맹점을 고침(설정 페이지·패널 등록·찾아오기가 남긴 찾는 방법) → 공유 (Plus) 가맹점 파일도 4초 뒤 (마지막 결과만 바뀐 것·동기화가 받은 것은 빼고)
@@ -1542,10 +1545,37 @@ async function gitCheck(force) {
   return await KRX_GIT.check(st.url, !!force);
 }
 async function gitPull() {
-  const url = KRX_LLM.baseUrl(((await KRX_SETTINGS.load()).help || {}).url);
-  const r = await KRX_GIT.pull(url);
+  const s = await KRX_SETTINGS.load();
+  const url = KRX_LLM.baseUrl((s.help || {}).url);
+  const auto = s.gitAutoReload !== false;   // 설정 › 일반 설정 › 툴바 아이콘 (기본 켜짐)
+  const r = await KRX_GIT.pull(url, { auto });
   if (r.restart) setTimeout(() => { KRX_LLM.probe(url, true).then((st) => { if (st.ok && st.git) KRX_GIT.check(st.url, true, { quiet: true }).catch(() => {}); }).catch(() => {}); }, 6000);   // quiet: 받기 완료(✓) 뒤라 깜박이지 않고 ✓ 도 그대로 (2026-11-26)
+  if (auto && r.ok && r.reload) gitReloadSoon().catch(() => {});   // 받은 것에 확장 파일이 있으면 저절로 다시 불러온다 (2026-11-27)
   return r;
+}
+/* 받기 뒤 확장 저절로 다시 불러오기 (2026-11-27 사용자 "깃 업데이트 하고 자동으로 refresh 하는 기능" — 2026-10-22 의 "누를 때만" 을 바꿈).
+ * 청구서 작성·신청·삭제가 ERP 탭에서 도는 중이면(run.state running, 제한 시간 안) 다시 불러오면 그 탭의 콘텐츠 스크립트가 결과를 못 알리므로 기다린다:
+ * storage.local.gitReloadPending 을 남기고 1분 알람(GIT_RELOAD_ALARM)·끝 보고(prepRunResult)마다 다시 본다. 증빙 찾아오기는 워커가 다시 떠도 이어 지켜보므로(lib/prep-fetch.js resume) 기다리지 않는다.
+ * 다시 올라오면 onInstalled 가 gitStatus(✓) 와 이 표시를 지운다. 패널의 알림 줄·✓ 단추는 그대로 — 기다리는 동안 눌러도 바로 다시 불러온다 */
+const GIT_RELOAD_ALARM = 'gitReload';
+async function prepRunsBusy() {
+  return Object.values(await KRX_PREP_STORE.loadMeta()).some((e) => e && e.run && e.run.state === 'running' && Date.now() - (Number(e.run.ts) || 0) < (e.run.meeting ? PREP_RUN_TIMEOUT_MEETING : PREP_RUN_TIMEOUT));
+}
+async function gitReloadSoon() {
+  if (await prepRunsBusy()) {
+    await chrome.storage.local.set({ gitReloadPending: Date.now() });
+    chrome.alarms.create(GIT_RELOAD_ALARM, { periodInMinutes: 1 });
+    return false;
+  }
+  try { await chrome.storage.local.remove('gitReloadPending'); await chrome.alarms.clear(GIT_RELOAD_ALARM); } catch (x) {}
+  setTimeout(() => chrome.runtime.reload(), 1500);   // 패널이 받기 완료 알림을 잠깐 보인 뒤
+  return true;
+}
+async function gitReloadIfPending() {
+  const pending = (await chrome.storage.local.get('gitReloadPending')).gitReloadPending;
+  if (pending && (await KRX_SETTINGS.load()).gitAutoReload !== false) { await gitReloadSoon(); return; }
+  if (pending) chrome.storage.local.remove('gitReloadPending').catch(() => {});   // 기다리는 사이 설정에서 끔 — ✓ 를 눌러 반영
+  chrome.alarms.clear(GIT_RELOAD_ALARM).catch(() => {});
 }
 
 /* 제목 줄 [서버 실행] 아이콘(Help 서버가 없을 때만, lib/render.js helpStartBtn) — 2026-11-27 사용자 "브릿지가 백그라운드에 실행하게 두고, 서버실행 아이콘을 하나 넣어줘".
@@ -1659,7 +1689,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'gitCheck': return await gitCheck(!!msg.force);     // 패널 제목 줄 업데이트 단추(lib/gitsync.js): GitHub 새 커밋 다시 확인 (force 면 서버가 받아 오기부터) → storage.local.gitStatus (2026-10-23)
       case 'gitPull': return await gitPull();                   // 받기(Help 서버 POST /git/pull, git pull --ff-only) → gitStatus(받기 완료 ✓ — 확장 파일이 바뀌었으면 reload 표시와 함께) · 서버 파일이 바뀌어 서버가 스스로 다시 뜨면 몇 초 뒤 LLM 연결을 다시 확인
       case 'helpStart': return await helpStart(msg.cmd, msg.force);   // cmd 'restart' = 설정 페이지 [서버 다시 띄우기]               // 제목 줄 [서버 실행] — 네이티브 호스트(native/host.js)로 Help 서버를 창 없이 띄우고 연결 다시 확인 (2026-11-27)
-      case 'gitReload': setTimeout(() => chrome.runtime.reload(), 150); return { ok: true };   // 받은 것을 반영 — 사용자가 받기 완료(✓) 단추·확장 새로고침을 눌렀을 때만 (저절로 다시 올리지 않음, 2026-10-22 사용자 지정)
+      case 'gitReload': setTimeout(() => chrome.runtime.reload(), 150); return { ok: true };   // 받은 것을 바로 반영 — 받기 완료(✓) 단추·확장 새로고침을 눌렀을 때 (받기 뒤에는 저절로도 다시 불러옴 — gitReloadSoon, 2026-11-27; 그 전 2026-10-22 엔 누를 때만)
       case 'llmProbe': return await KRX_LLM.probe(msg.url, !!msg.force);   // LLM(Help 서버) 연결 확인 — 설정 페이지 LLM 설정 탭(연결 확인 · 주기 확인). 결과는 storage.local.llmStatus 에도 (lib/llm.js)
       case 'prepSetFileKind': return { ok: true, entry: await KRX_PREP_STORE.setFileKind(String(msg.key || ''), String(msg.id || ''), String(msg.kind || '')) };   // 첨부 파일 종류 → 이름 바꾸기
       case 'prepRemoveFile': return { ok: true, entry: await KRX_PREP_STORE.removeFile(String(msg.key || ''), String(msg.id || '')) };
