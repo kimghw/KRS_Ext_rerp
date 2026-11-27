@@ -103,7 +103,7 @@ function start(input, opts) {
   cleanupOld();
   const id = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '-' + crypto.randomBytes(3).toString('hex');
   const dir = path.join(JOB_ROOT, id);
-  const job = { id, state: 'running', label: input.site.label, docs: input.site.docs, startedAt: Date.now(), endedAt: 0, lines: [], say: '', summary: '', error: '', item: '', matched: '', ref: '', apprSeen: '', card4Seen: '', howto: '', files: null, missing: [], cost: 0, model: opts.model, dir, input, onLine: opts.onLine };
+  const job = { id, state: 'running', label: input.site.label, docs: input.site.docs, startedAt: Date.now(), endedAt: 0, lines: [], say: '', summary: '', error: '', item: '', matched: '', ref: '', howto: '', files: null, missing: [], cost: 0, model: opts.model, dir, input, onLine: opts.onLine };
   jobs.set(id, job);
   for (const k of Array.from(jobs.keys()).slice(0, -KEEP_JOBS)) jobs.delete(k);
   running = { job, child: null, opts, timer: setTimeout(() => cancel(id, `시간 초과 (${Math.round(TIMEOUT_MS / 60000)}분)`), TIMEOUT_MS) };

@@ -39,7 +39,7 @@ const SYSTEM = [
   '',
   '마지막 답(구조화 출력): summary 한 줄 요약(80자 이내) · item 구매한 상품/강의 이름 · matched 찾은 주문(날짜·금액·주문번호) · howto 다음에 이 사이트에서 빨리 찾는 방법(메뉴 경로 위주, 200자 이내) ·',
   'files 저장한 서류 [{ file(files 명령이 보여 준 파일 이름), kind, note }] · missing 못 찾은 서류 [{ kind, reason }] ·',
-  'ref 찾은 결제를 가리키는 사이트의 번호 하나(청구서(Invoice) 번호가 있으면 그것 — 영수증 번호보다 우선, 없으면 주문번호·영수증 번호; 화면·서류에 보인 그대로, 없으면 빈 값) · apprSeen 서류나 주문 화면에 카드 승인번호가 보이면 그 번호(안 보이면 빈 값 — 거래 정보의 승인번호를 옮겨 적지 말 것) · card4Seen 서류나 화면에 보인 결제 카드 끝 4자리(안 보이면 빈 값).',
+  'ref 찾은 결제를 가리키는 사이트의 번호 하나(청구서(Invoice) 번호가 있으면 그것 — 영수증 번호보다 우선, 없으면 주문번호·영수증 번호; 화면·서류에 보인 그대로, 없으면 빈 값).',
 ].join('\n');
 
 const str = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || LIMIT.text);
@@ -104,7 +104,7 @@ function build(input) {
   const g = guideFor(site.host);
   if (g) lines.push('', '이 사이트에 대해 알려진 것 (예전에 확인한 내용 — 화면이 다르면 화면을 따른다)', g);
   const schema = { type: 'object', additionalProperties: false, required: ['summary', 'files', 'missing'], properties: {
-    summary: { type: 'string' }, item: { type: 'string' }, matched: { type: 'string' }, howto: { type: 'string' }, ref: { type: 'string' }, apprSeen: { type: 'string' }, card4Seen: { type: 'string' },
+    summary: { type: 'string' }, item: { type: 'string' }, matched: { type: 'string' }, howto: { type: 'string' }, ref: { type: 'string' },
     files: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['file', 'kind'], properties: { file: { type: 'string' }, kind: { type: 'string', enum: site.docs }, note: { type: 'string' } } } },
     missing: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'reason'], properties: { kind: { type: 'string', enum: site.docs }, reason: { type: 'string' } } } },
   } };
@@ -124,7 +124,7 @@ function parse(input, out, manifest) {
   const got = new Set(files.map((f) => f.kind));
   const missing = (Array.isArray(o.missing) ? o.missing : []).map((x) => ({ kind: str(x && x.kind, 20), reason: str(x && x.reason, 200) })).filter((x) => docs.has(x.kind) && !got.has(x.kind));
   for (const d of input.site.docs) if (!got.has(d) && !missing.some((x) => x.kind === d)) missing.push({ kind: d, reason: '찾지 못함' });
-  return { summary: str(o.summary, 200), item: str(o.item, 200), matched: str(o.matched, 200), howto: str(o.howto, LIMIT.howto), ref: str(o.ref, 80), apprSeen: str(o.apprSeen, 30), card4Seen: str(o.card4Seen, 20).replace(/\D/g, '').slice(-4), files, missing };   // ref·apprSeen·card4Seen: 구독 자동 청구가 찾아온 서류를 그 승인번호의 거래와 대조 (lib/sub-auto.js checkDoc, 2026-11-27)
+  return { summary: str(o.summary, 200), item: str(o.item, 200), matched: str(o.matched, 200), howto: str(o.howto, LIMIT.howto), ref: str(o.ref, 80), files, missing };   // ref: 청구서 번호 — 구독 자동 청구가 같은 계정(앞부분)·같은 청구서 중복을 대조 (lib/sub-auto.js checkDoc, 2026-11-27)
 }
 
 module.exports = { clean, build, parse, guideFor, guideFiles, SYSTEM, DOC_HINT, KINDS, LIMIT, BLOCK_HOST };
