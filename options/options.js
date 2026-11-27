@@ -1205,6 +1205,25 @@ ${lines.length ? lines.join('\n') : d.names.join(', ')}`)) { setStatus(statusId,
     if (r.ok) setStatus('helpProbeStatus', `연결됨: 모델 ${r.model} · 자동 분류 ${r.classify || '없음 (이전 버전 서버 — 다시 실행하세요)'} · 증빙 찾아오기 ${r.fetch || r.fetchNote || '없음 (이전 버전 서버 — 다시 실행하세요)'} · claude CLI ${r.cli || '(확인 안 됨)'}${r.busy ? ' · 요청 처리 중' : ''}`, !r.cli || !r.classify);
     else setStatus('helpProbeStatus', r.error || `연결할 수 없습니다 (${r.url})`, true);
   });
+  /* [서버 다시 띄우기] (2026-11-27 사용자 "다시 띄우는 기능도 넣어"): 백그라운드 'helpStart' cmd restart → 브릿지 실행기(native/host.js restart)가 한가한 서버를 끄고 창 없이 다시 띄움.
+   * 작업 중(BUSY)이면 하지 않고, 실행기가 등록돼 있지 않으면(NOHOST) 등록 명령을 복사한다 */
+  $('btnHelpRestart').addEventListener('click', async () => {
+    const b = $('btnHelpRestart');
+    b.disabled = true;
+    setStatus('helpProbeStatus', 'Help 서버를 다시 띄우는 중… (최대 25초)');
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'helpStart', cmd: 'restart' }); } catch (e) { r = { ok: false, error: e.message }; }
+    b.disabled = false;
+    r = r || { ok: false, error: '응답 없음' };
+    if (r.ok) { setStatus('helpProbeStatus', r.restarted ? `다시 띄웠습니다 (PID ${r.pid || '?'}) — 서버 코드의 변경이 반영됐습니다` : `서버가 없어 새로 띄웠습니다 (PID ${r.pid || '?'})`); await probeLlm(true); return; }
+    if (r.code === 'NOHOST' && r.install) {
+      let copied = false;
+      try { await navigator.clipboard.writeText(r.install); copied = true; } catch (e) {}
+      setStatus('helpProbeStatus', `${r.error} — 처음 한 번 등록이 필요합니다${copied ? '(등록 명령을 클립보드에 복사했습니다 — PowerShell 에 붙여 넣어 실행)' : `: ${r.install}`}`, true);
+      return;
+    }
+    setStatus('helpProbeStatus', `다시 띄우지 못했습니다: ${r.error || r.code || '알 수 없는 오류'}`, true);
+  });
   /* [Claude Code 설정 프롬프트 복사]: 서버를 못 붙인 PC 에서 저장소 폴더의 Claude Code 에 붙여 넣을 글 (lib/help-setup.js — 팝업 Help Chat 의 설정 프롬프트 복사와 같음) */
   $('btnLlmSetup').addEventListener('click', async () => {
     if (!self.KRX_HELP_SETUP) { setStatus('llmSetupStatus', 'lib/help-setup.js 를 읽지 못했습니다 — 팝업 Help Chat 의 설정 프롬프트 복사를 쓰세요', true); return; }

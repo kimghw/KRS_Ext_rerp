@@ -4,13 +4,14 @@
  *  { cmd: 'ping' }               → { ok, host, version }
  *  { cmd: 'start', url? }        → Help 서버(help-server/server.js)가 /health 에 답하면 그대로(already), 아니면 창 없이 떼어 띄우고(출력은 help-server/logs/server.log)
  *                                   /health 가 답할 때까지 기다린다(최대 START_WAIT_MS). url 은 이 PC 주소만(127.0.0.1·localhost) — 포트가 8106 이 아니면 KRX_HELP_PORT 로 넘김.
+ *  { cmd: 'restart', url?, force? } → 그 포트의 Help 서버가 한가하면 끄고(/health 의 pid, 옛 서버는 netstat) start 와 같이 다시 띄움 · 작업 중이면 BUSY (설정 페이지 [서버 다시 띄우기])
  * 서버는 이 호스트와 같은 Windows 사용자(= Chrome 을 띄운 사용자)로 돌므로 Claude CLI 로그인을 그대로 쓴다. 띄우는 방법은 server.js restartSelf 와 같다(detached · windowsHide).
  * 메시지 틀: 4바이트 길이(little-endian) + UTF-8 JSON (Chrome 네이티브 메시징). stdout 은 응답 전용 — 로그는 stderr 로. 의존 패키지 없음. */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const SERVER = path.join(ROOT, 'help-server', 'server.js');
@@ -81,10 +82,43 @@ async function start(msg) {
     error: exited !== null ? `서버가 바로 끝났습니다 (종료 코드 ${exited})${tail ? ` — ${tail.split(/\r?\n/).slice(-3).join(' / ')}` : ''}` : `서버가 ${START_WAIT_MS / 1000}초 안에 답하지 않았습니다 — help-server/logs/server.log 를 보세요` };
 }
 
+/* 이 포트에서 LISTENING 하는 프로세스 id (netstat -ano) — /health 에 pid 가 없는 옛 서버용 */
+function pidOnPort(port) {
+  return new Promise((resolve) => {
+    execFile('netstat', ['-ano', '-p', 'TCP'], { windowsHide: true, timeout: 8000 }, (e, out) => {
+      if (e) return resolve(0);
+      const re = new RegExp(`^\\s*TCP\\s+(?:127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1?\\]):${port}\\s+\\S+\\s+LISTENING\\s+(\\d+)\\s*$`, 'mi');
+      const m = re.exec(String(out || ''));
+      resolve(m ? Number(m[1]) : 0);
+    });
+  });
+}
+
+/* { cmd: 'restart', url?, force? } — 설정 페이지 [서버 다시 띄우기] (2026-11-27 사용자 "다시 띄우는 기능도 넣어"): 서버 코드(help-server·site-fetch)를 고친 뒤 반영.
+ * 그 포트의 Help 서버(/health 의 name 이 krx-help 인 것만)가 작업 중이면(busy) force 없이는 하지 않고, 한가하면 그 프로세스를 끈 뒤 start 와 같은 길로 다시 띄운다.
+ * 떠 있지 않으면 그냥 띄운다. 다른 프로그램이 포트를 쓰면 건드리지 않음 */
+async function restart(msg) {
+  const port = portOf(msg.url);
+  const h = await health(port);
+  if (h && h.other) return { ok: false, code: 'PORT_BUSY', port, error: `포트 ${port} 를 다른 프로그램이 쓰고 있습니다 (Help 서버가 아님) — 건드리지 않았습니다` };
+  if (h) {
+    if ((h.busy || h.fetchBusy) && !msg.force) return { ok: false, code: 'BUSY', port, error: `Help 서버가 작업 중입니다${h.busy ? ` (${h.busy})` : ' (증빙 찾아오기)'} — 끝난 뒤 다시 누르세요` };
+    const pid = Number(h.pid) || await pidOnPort(port);
+    if (!pid || pid === process.pid) return { ok: false, code: 'NOPID', port, error: `포트 ${port} 의 서버 프로세스를 찾지 못했습니다` };
+    try { process.kill(pid); } catch (e) { return { ok: false, code: 'KILL', port, error: `서버를 끄지 못했습니다 (PID ${pid}): ${e.message}` }; }
+    const until = Date.now() + 8000;
+    while (Date.now() < until && await health(port, 800)) await sleep(300);
+    if (await health(port, 800)) return { ok: false, code: 'KILL', port, error: `서버가 꺼지지 않았습니다 (PID ${pid})` };
+  }
+  const r = await start(msg);
+  return Object.assign(r, { restarted: !!h, already: false });
+}
+
 async function handle(msg) {
   const cmd = msg && msg.cmd;
   if (cmd === 'ping') return { ok: true, host: 'krx-help', version: version(), node: process.version, root: ROOT };
   if (cmd === 'start') return start(msg || {});
+  if (cmd === 'restart') return restart(msg || {});
   return { ok: false, code: 'UNKNOWN', error: `모르는 요청: ${String(cmd)}` };
 }
 
@@ -113,4 +147,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { portOf, health, handle };
+module.exports = { portOf, health, handle, pidOnPort };
