@@ -201,6 +201,14 @@ test('결과 검사: 저장되지 않은 파일·요청 밖 종류는 버리고,
   assert.deepStrictEqual(r.missing.map((m) => m.kind).sort(), ['강의내용', '수강증']);
   const r2 = P.parse(input, null, manifest);
   assert.deepStrictEqual(r2.files.map((f) => f.name), ['거래명세서_a.pdf'], '요청한 종류만');
+  // 서류 대조 칸(구독 자동 청구 checkDoc): 영수증 번호 · 보인 승인번호 · 보인 카드 끝 4자리(숫자만 4자리)
+  const r3 = P.parse(input, { summary: 's', files: [], missing: [], ref: ' #2845-1234 ', apprSeen: '00403260', card4Seen: 'Visa •••• 4126' }, manifest);
+  assert.strictEqual(r3.ref, '#2845-1234'); assert.strictEqual(r3.apprSeen, '00403260'); assert.strictEqual(r3.card4Seen, '4126');
+  assert.ok(P.build(input).schema.properties.apprSeen && /거래 정보의 승인번호를 옮겨 적지 말 것/.test(P.SYSTEM));
+  // 구독 줄의 지난 청구서 번호 → 같은 계정(앞부분)의 청구서를 고르라는 줄
+  const withPrev = P.clean(Object.assign({}, body, { tx: Object.assign({}, body.tx, { prevRef: '97E35CF7-0019' }) }));
+  assert.ok(/지난 청구서 번호: 97E35CF7-0019 — .*"97E35CF7-"/.test(P.build(withPrev).prompt));
+  assert.ok(!/지난 청구서 번호/.test(P.build(input).prompt), '없으면 줄도 없음');
 });
 
 /* ---------- lib/prep-store.js addFetched ---------- */

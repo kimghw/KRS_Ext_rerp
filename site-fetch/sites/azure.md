@@ -11,3 +11,4 @@ hosts: portal.azure.com, azure.com, azure.net, microsoft.com, microsoftonline.co
 - 로그인: login.microsoftonline.com / login.live.com (이메일 → 다음 → 비밀번호). Authenticator 승인·문자 인증이 나오면 추가 인증으로 기다린다. "로그인 상태 유지?" 에는 "예".
 - 로그인 세션이 있는 곳(2026-10-22 실측): 이 PC 의 Azure(회사 Microsoft 계정) 세션은 **KRS 전용 Chrome(9333)** 에 있어 바로 청구 화면이 열린다. **SUB 전용(9444)** 은 시작 주소가 계정 선택 화면(login.microsoftonline.com)으로 가고 계정을 고르면 Authenticator 코드를 요구한다 — 그 창에서 사용자가 인증하지 않으면 waitfor 300초 뒤 "추가 인증 필요" 로 끝난다. 로그인 화면이 나오면 다른 길을 찾지 말고 곧바로 waitfor.
 - Microsoft 365·Copilot 같은 비Azure 구매는 https://admin.microsoft.com/#/billoverview/invoice-list (기업) 또는 https://account.microsoft.com/billing/orders (개인)에서 찾는다.
+- 서류 대조(2026-11-27 실측, G198084256): 인보이스 PDF 에 카드 승인번호·카드 번호가 없다("등록된 카드로 요금이 청구됩니다" 만). 인보이스 번호가 카드 가맹점 이름(Microsoft-G…)에 들어 있어 그것으로 거래와 1:1 — 청구 API 경로는 ref 에 인보이스 ID 를 넣는다.
