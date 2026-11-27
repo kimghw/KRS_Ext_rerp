@@ -1,4 +1,4 @@
-/* 제목 줄 [서버 실행] 아이콘(lib/render.js helpStartBtn · startHelp)과 브릿지 실행기(native/host.js — Chrome 네이티브 메시징 호스트 com.krs.krx_help) 테스트.
+/* 제목 줄 B(브릿지) — 띄우기·다시 띄우기(lib/render.js llmSetupBtn · startHelp)과 브릿지 실행기(native/host.js — Chrome 네이티브 메시징 호스트 com.krs.krx_help) 테스트.
  * Help 서버가 없을 때만 아이콘이 보이고, 누르면 background 'helpStart' 를 부르며, 실행기가 등록돼 있지 않으면(NOHOST) 등록 명령을 복사해 본문 줄에 보인다.
  * 호스트는 포트 고르기(이 PC 주소만)와 ping·모르는 요청만 — 실제로 서버를 띄우는 것은 시험하지 않는다. 실행: node tests/help-start.test.js */
 globalThis.self = globalThis;
@@ -13,18 +13,25 @@ let failed = 0;
 const queue = [];
 const test = (name, fn) => queue.push([name, fn]);
 
-test('서버 상태를 모르거나 연결돼 있으면 아이콘이 없다', () => {
-  assert.strictEqual(R.helpStartBtn({}), '');
-  assert.strictEqual(R.helpStartBtn({ llm: { ok: true } }), '');
+test('B: 서버 상태를 모르면 없고, 알면 늘 하나 — 연결됨은 켜진 색·다시 띄우기, 연결 안 됨은 흐린 색·띄우기 (data-act="help-start")', () => {
+  assert.strictEqual(R.llmSetupBtn({}, {}), '');
+  const on = R.llmSetupBtn({ llm: { ok: true, model: 'claude-opus-5-5' } }, {});
+  assert.ok(on.includes('data-act="help-start"') && on.includes('krext-on') && /다시 띄웁니다/.test(on) && on.endsWith('>B</button>'));
+  const off = R.llmSetupBtn({ llm: { ok: false } }, {});
+  assert.ok(off.includes('data-act="help-start"') && !off.includes('krext-on') && /창 없이 띄웁니다/.test(off));
+  assert.strictEqual((off.match(/<button/g) || []).length, 1);
+  const busy = R.llmSetupBtn({ llm: { ok: true }, helpStart: { busy: true } }, {});
+  assert.ok(busy.includes('krext-spin') && busy.includes('disabled'));
 });
 
-test('연결 안 됨이면 data-act="help-start" 단추 하나, 띄우는 중이면 돌고 눌리지 않음', () => {
-  const h = R.helpStartBtn({ llm: { ok: false } });
-  assert.ok(h.includes('data-act="help-start"'));
-  assert.strictEqual((h.match(/<button/g) || []).length, 1);
-  assert.ok(!h.includes('disabled'));
-  const b = R.helpStartBtn({ llm: { ok: false }, helpStart: { busy: true } });
-  assert.ok(b.includes('krext-spin') && b.includes('disabled'));
+test('B 클릭: 연결돼 있으면 restart, 아니면 start 를 보냄', async () => {
+  const sent = [];
+  globalThis.chrome = { runtime: { sendMessage: async (m) => { sent.push(m.cmd); return { ok: true, restarted: m.cmd === 'restart', pid: 42 }; } } };
+  const s1 = { llm: { ok: true } };
+  await R.startHelp(s1, () => {});
+  assert.ok(/다시 띄웠습니다 \(PID 42\)/.test(s1.helpStart.msg));
+  await R.startHelp({ llm: { ok: false } }, () => {});
+  assert.deepStrictEqual(sent, ['restart', 'start']);
 });
 
 test('startHelp: 성공이면 llm 을 바꾸고 안내 줄, 실행기 없음이면 등록 명령을 복사하고 본문 줄에', async () => {
@@ -81,6 +88,27 @@ test('background: 연결 확인이 ok 가 아니면 · 브라우저 시작 때 �
   const S = fs.readFileSync(path.join(root, 'lib/settings.js'), 'utf8');
   assert.ok(/autoStart: true/.test(S));
   assert.ok(fs.readFileSync(path.join(root, 'options/options.html'), 'utf8').includes('id="helpAutoStart"'));
+});
+
+test('host restart: 다른 프로그램의 포트는 건드리지 않고 · 작업 중인 Help 서버는 거절 · pidOnPort 는 그 포트의 PID', async () => {
+  const http = require('http');
+  const serve = (body) => new Promise((res) => { const s = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'application/json' }); r.end(JSON.stringify(body)); }); s.listen(0, '127.0.0.1', () => res(s)); });
+  const other = await serve({ hello: 1 });
+  const busy = await serve({ ok: true, name: 'krx-help', busy: 'job-1', pid: 999999 });
+  try {
+    const a = await H.handle({ cmd: 'restart', url: `http://127.0.0.1:${other.address().port}` });
+    assert.ok(!a.ok && a.code === 'PORT_BUSY', JSON.stringify(a));
+    const b = await H.handle({ cmd: 'restart', url: `http://127.0.0.1:${busy.address().port}` });
+    assert.ok(!b.ok && b.code === 'BUSY' && /작업 중/.test(b.error), JSON.stringify(b));
+    if (process.platform === 'win32') assert.strictEqual(await H.pidOnPort(busy.address().port), process.pid);
+  } finally { other.close(); busy.close(); }
+});
+
+test('설정 페이지 [서버 다시 띄우기] → background helpStart cmd restart · 서버 /health 에 pid', () => {
+  assert.ok(fs.readFileSync(path.join(root, 'options/options.html'), 'utf8').includes('id="btnHelpRestart"'));
+  assert.ok(/type: 'helpStart', cmd: 'restart'/.test(fs.readFileSync(path.join(root, 'options/options.js'), 'utf8')));
+  assert.ok(/cmd === 'restart' \? 'restart' : 'start'/.test(fs.readFileSync(path.join(root, 'background.js'), 'utf8')));
+  assert.ok(/name: 'krx-help', pid: process\.pid/.test(fs.readFileSync(path.join(root, 'help-server/server.js'), 'utf8')));
 });
 
 test('manifest 에 nativeMessaging 권한, 실행기가 만드는 PC 별 파일은 git 제외', () => {

@@ -1553,12 +1553,13 @@ async function gitPull() {
  * (출력은 help-server/logs/server.log), 끝나면 LLM 연결을 다시 확인해 storage.local.llmStatus 를 바꾼다(패널은 onChanged 로 다시 그림).
  * 호스트가 등록돼 있지 않으면 code 'NOHOST' 와 등록 명령(install — 이 확장의 ID 와 마지막으로 본 저장소 경로 helpRepo 를 넣음)을 돌려준다 → 패널이 클립보드에 복사 */
 const HELP_NATIVE_HOST = 'com.krs.krx_help';
-async function helpStart() {
+/* cmd 'restart'(설정 페이지 [서버 다시 띄우기], 2026-11-27 사용자 "다시 띄우는 기능도 넣어"): 실행기가 한가한 Help 서버를 끄고 다시 띄운다 — 서버 코드(help-server·site-fetch)를 고친 뒤 반영. 작업 중이면 BUSY */
+async function helpStart(cmd, force) {
   const url = KRX_LLM.baseUrl(((await KRX_SETTINGS.load()).help || {}).url);
   let r;
   try {
     if (!chrome.runtime.sendNativeMessage) throw new Error('nativeMessaging 권한 없음 — 확장을 다시 불러오세요');
-    r = await chrome.runtime.sendNativeMessage(HELP_NATIVE_HOST, { cmd: 'start', url });
+    r = await chrome.runtime.sendNativeMessage(HELP_NATIVE_HOST, { cmd: cmd === 'restart' ? 'restart' : 'start', url, force: !!force });
   } catch (e) {
     const m = String((e && e.message) || e);
     if (/not found|forbidden|권한 없음/i.test(m)) {
@@ -1656,7 +1657,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'teamsProbe': return await KRX_TEAMS.probe(msg.url || ((await KRX_SETTINGS.load()).teams || {}).mcpUrl, !!msg.force);   // 팀즈 MCP 연결 확인 — 설정 페이지 · 참여연구원 변경 탭. 결과는 storage.local.teamsStatus
       case 'gitCheck': return await gitCheck(!!msg.force);     // 패널 제목 줄 업데이트 단추(lib/gitsync.js): GitHub 새 커밋 다시 확인 (force 면 서버가 받아 오기부터) → storage.local.gitStatus (2026-10-23)
       case 'gitPull': return await gitPull();                   // 받기(Help 서버 POST /git/pull, git pull --ff-only) → gitStatus(받기 완료 ✓ — 확장 파일이 바뀌었으면 reload 표시와 함께) · 서버 파일이 바뀌어 서버가 스스로 다시 뜨면 몇 초 뒤 LLM 연결을 다시 확인
-      case 'helpStart': return await helpStart();               // 제목 줄 [서버 실행] — 네이티브 호스트(native/host.js)로 Help 서버를 창 없이 띄우고 연결 다시 확인 (2026-11-27)
+      case 'helpStart': return await helpStart(msg.cmd, msg.force);   // cmd 'restart' = 설정 페이지 [서버 다시 띄우기]               // 제목 줄 [서버 실행] — 네이티브 호스트(native/host.js)로 Help 서버를 창 없이 띄우고 연결 다시 확인 (2026-11-27)
       case 'gitReload': setTimeout(() => chrome.runtime.reload(), 150); return { ok: true };   // 받은 것을 반영 — 사용자가 받기 완료(✓) 단추·확장 새로고침을 눌렀을 때만 (저절로 다시 올리지 않음, 2026-10-22 사용자 지정)
       case 'llmProbe': return await KRX_LLM.probe(msg.url, !!msg.force);   // LLM(Help 서버) 연결 확인 — 설정 페이지 LLM 설정 탭(연결 확인 · 주기 확인). 결과는 storage.local.llmStatus 에도 (lib/llm.js)
       case 'prepSetFileKind': return { ok: true, entry: await KRX_PREP_STORE.setFileKind(String(msg.key || ''), String(msg.id || ''), String(msg.kind || '')) };   // 첨부 파일 종류 → 이름 바꾸기

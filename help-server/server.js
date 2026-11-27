@@ -388,7 +388,7 @@ const server = http.createServer(async (req, res) => {
     if (bad) return send(res, bad.status, { ok: false, kind: 'forbidden', error: bad.error });
     const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
     if (req.method === 'GET' && u.pathname === '/health') {
-      return send(res, 200, { ok: true, name: 'krx-help', version: manifestVersion(), repo: ROOT, model: MODEL, cli: cliVersion, busy: running ? running.job.id : '',
+      return send(res, 200, { ok: true, name: 'krx-help', pid: process.pid, version: manifestVersion(), repo: ROOT, model: MODEL, cli: cliVersion, busy: running ? running.job.id : '',   // pid: 브릿지 실행기의 [서버 다시 띄우기](native/host.js restart)가 끌 프로세스
         session: !!(state.session && Date.now() - state.session.at < RESUME_MS), git: true, images: shots.MAX, classify: FAST_MODEL, classifyPtcl: true, staff: STAFF_MODEL, staffFiles: true, allow: STAFF_MODEL,
         fetch: siteFetch.available() ? '' : FETCH_MODEL, fetchNote: siteFetch.available(), fetchBusy: siteFetch.busy() });
     }

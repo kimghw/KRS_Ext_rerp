@@ -417,6 +417,7 @@
     <div class="connection-form">
       <label>Help 서버 주소 <input type="url" id="helpUrl" placeholder="http://127.0.0.1:8106" aria-describedby="helpUrlHint"></label>
       <button type="button" id="btnHelpProbe" class="btn">연결 확인</button>
+      <button type="button" id="btnHelpRestart" class="btn" title="브릿지 실행기(native/install.ps1 로 한 번 등록)로 이 PC 의 Help 서버를 끄고 창 없이 다시 띄웁니다 — help-server·site-fetch 코드를 고친 뒤 반영할 때. 서버가 작업 중이면 하지 않습니다">서버 다시 띄우기</button>
     </div>
     <p class="field-hint" id="helpUrlHint">이 PC의 localhost 또는 127.0.0.1 주소를 사용합니다.</p>
     <label class="check setting-toggle"><input type="checkbox" id="helpAutoStart"><span class="setting-copy"><strong>서버가 없으면 자동 실행</strong><span>브라우저를 켤 때와 패널을 열거나 자동 갱신할 때 Help 서버가 없으면 창 없이 띄웁니다(출력: <code>help-server/logs/server.log</code>). 처음 한 번 브릿지 실행기 등록이 필요합니다 — 확장 폴더의 <code>native\install.cmd</code> 더블클릭, 또는 패널 제목 줄의 전원 아이콘이 복사해 주는 명령.</span></span></label>
