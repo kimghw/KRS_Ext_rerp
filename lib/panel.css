@@ -341,6 +341,8 @@ a.krext-ico-btn { text-decoration: none; }   /* 공유 파일 열기(↗) 링크
 .krext-prep-ai { padding: 0 5px; border: 1px dashed #7aa3e0; border-radius: 8px; background: #f3f7ff; color: #245fbd; font-size: 10.5px; font-weight: 700; line-height: 16px; letter-spacing: .3px; cursor: help; }
 button.krext-prep-ai { height: 18px; border-style: solid; border-color: #c5d3ea; background: #f7f9fd; color: #5a7db5; font-family: inherit; cursor: pointer; vertical-align: middle; }   /* 청구내역 옆 [AI] 단추 — 클릭하면 Claude 가 지금 첨부 파일로 다시 씀 */
 button.krext-prep-ai.krext-on { border-style: dashed; border-color: #7aa3e0; background: #f3f7ff; color: #245fbd; }   /* 지금 글이 Claude 가 쓴 것 */
+.krext-att-aicol { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; }   /* 회의록 내용 칸 옆: 글자수 + [AI] */
+button.krext-prep-ai:disabled { opacity: .6; cursor: progress; }
 button.krext-prep-ai:hover { border-color: #245fbd; background: #e4edfb; color: #1a4a99; }
 /* 입력 라벨은 항상 표시하고, 좁은 패널에서는 청구내역을 다음 줄에 배치 */
 .krext-prep-ptcl { width: 100%; min-width: 0; height: 32px; padding: 0 9px; border: 1px solid #c9d1dc; border-radius: 6px; background: #fff; color: #222; font-family: inherit; font-size: 12.1px; }

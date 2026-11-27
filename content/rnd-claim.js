@@ -1318,6 +1318,11 @@
       setSt('apply', '저장된 결의서가 R&D ERP 에 없습니다 — 다시 작성하세요', true);
       report('deleted', `결의서 ${slipCnt()}차가 R&D ERP 에 없습니다(삭제됨) — 준비 항목을 작성 전으로 돌립니다`); return;
     }
+    const myReq = String((prepSaved && prepSaved.reqNo) || '').trim();
+    if (!hasStep('add') && myReq && listRows().length && !rowByReqNo(myReq) && (!prepSaved.reqCnt || prepSaved.reqCnt === slipCnt())) {   // 신청만: 이 건(청구번호)이 결의서에서 이미 빠짐 — 남은 다른 청구내역을 대신 신청하지 않고 작성 전으로 돌림 (2026-11-27)
+      setSt('apply', `이 건(청구번호 ${myReq})은 이미 삭제됐습니다`, true);
+      report('deleted', `이미 삭제됨 — 결의서 ${slipCnt()}차에 청구번호 ${myReq} 가 없습니다 · 준비 항목을 작성 전으로 돌립니다`); return;
+    }
     if (!listRows().length) { setSt('apply', '신청할 청구내역이 없습니다', true); report('failed', '신청할 청구내역이 없습니다 (결의서가 비어 있음)'); return; }
     const btn = document.getElementById('btn_apprProc');
     if (!btn || !visible(btn)) { setSt('apply', '"신청" 버튼이 없습니다', true); report('failed', `"신청" 버튼이 없습니다 (승인구분 ${slip.nm || slip.cd || '없음'} — 신청할 수 없는 상태)`); return; }
@@ -1394,7 +1399,11 @@
       if (slip.locked) { setSt('del', `${slip.nm || '신청'} 상태라 삭제할 수 없습니다`, true); report('applied', `${lockedMsg(slip)} — 삭제하려면 R&D ERP 에서 신청 취소 후`, { reqNo, reqCnt: curCnt }); return; }
       if (!reqNo) { setSt('del', '청구번호를 몰라 삭제할 행을 찾지 못했습니다', true); report('failed', '이 항목의 청구번호가 기록돼 있지 않아 삭제할 청구내역 행을 찾지 못했습니다 — 탭의 청구내역 목록에서 [삭제]를 직접 누르세요'); return; }
       const row = rowByReqNo(reqNo);
-      if (!row) { setSt('del', `청구번호 ${reqNo} 행이 없습니다`, true); report('failed', `청구내역 목록(결의서 ${curCnt}차)에 청구번호 ${reqNo} 행이 없습니다 (이미 삭제됐거나 다른 결의서) — 탭에서 확인하세요`); return; }
+      if (!row) {   // 기록한 결의서(주소 REQ_CNT = run.reqCnt)에 그 청구번호가 없으면 이미 지워진 것 — 지우려던 결과와 같으므로 삭제됨으로 보고해 신청 대기 목록에서 뺀다 (2026-11-27 사용자 "이미 삭제되었으면 삭제되었다고 하면 될건데")
+        const wantCnt = String((prep.run && prep.run.reqCnt) || '').trim();
+        if (!wantCnt || wantCnt === curCnt) { setSt('del', '이미 삭제됨'); report('deleted', `이미 삭제됨 — 결의서 ${curCnt}차에 청구번호 ${reqNo} 가 없습니다`); return; }
+        setSt('del', `청구번호 ${reqNo} 행이 없습니다`, true); report('failed', `결의서 ${wantCnt}차 대신 ${curCnt}차가 열렸고 거기에 청구번호 ${reqNo} 행이 없습니다 — 탭에서 확인하세요`); return;
+      }
       const link = row.querySelector('a.DelLnk_Rec') || Array.from(row.querySelectorAll('a')).find((a) => /삭제/.test(a.textContent || ''));
       if (!link) { setSt('del', '[삭제] 링크가 없습니다', true); report('failed', `그 행에 [삭제] 링크가 없습니다 (승인구분 ${slip.nm || slip.cd || '없음'} — 부가세 청구건이거나 화면이 삭제를 허용하지 않는 상태)`); return; }
       setSt('del', '삭제 중…');

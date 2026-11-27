@@ -31,7 +31,8 @@ const classify = require('./classify');
 const siteFetch = require('../site-fetch');   // 증빙 찾아오기 — 다른 웹 사이트에 가는 부분은 site-fetch/ 에 따로 (이 서버는 /fetch 경로만 넘겨 줌)
 const staffChat = require('./staff-chat');     // 참여연구원 변경 도우미 — 탭 채팅의 POST /staff (0.8.8)
 const allowChat = require('../lib/allow-chat-core.js');   // 연구수당 도우미 — 연구수당 계산 탭의 같은 채팅, POST /allow (2026-10-21): 프롬프트·작업·스키마만 다르고 실행은 staffChat.run(…, { core })
-const shots = require('./shots');            // Help Chat 에 붙여 넣은 그림 — /ask 의 images 를 help-server/shots/ 에 두고 경로를 요청 글에 (2026-10-27)
+const minutesCore = require('../lib/minutes-core.js');   // 회의록 회의내용 작성 — 패널 회의록 카드의 내용 칸 [AI], POST /minutes (2026-11-27): 실행은 staffChat.run(…, { core: minutesCore }), 빠른 모델
+const shots = require('./shots');         // Help Chat 에 붙여 넣은 그림 — /ask 의 images 를 help-server/shots/ 에 두고 경로를 요청 글에 (2026-10-27)
 const gitsync = require('./gitsync');          // GitHub 새 커밋 확인·받기 — 패널 제목 줄의 업데이트 단추(lib/gitsync.js)가 부르는 GET /git · POST /git/pull (2026-10-23)
 
 const ROOT = path.resolve(__dirname, '..');
@@ -331,6 +332,24 @@ async function staffRequest(body, kind) {
   } finally { classifyDone(); }
 }
 
+/* 회의록 회의내용 작성 한 번 (lib/prep-ai.js minutes — 회의목적 + 그 과제 해당 차년도 연구개발계획서 → 50자 안팎 한 문장). 자동 분류와 같은 자리를 나눠 쓴다. 콘솔에는 걸린 시간·글자수만 */
+const MINUTES_BODY = 256 * 1024, MINUTES_MS = 90000;
+async function minutesRequest(body) {
+  let input;
+  try { input = minutesCore.clean(body); } catch (e) { return { status: 400, body: { ok: false, kind: 'empty', error: String((e && e.message) || e) } }; }
+  if (!(await classifySlot())) return { status: 429, body: { ok: false, kind: 'busy', error: '요청이 밀려 있습니다 — 잠시 뒤 다시' } };
+  const t0 = Date.now();
+  try {
+    const out = await staffChat.run(input, { bins: claudeBins(), model: FAST_MODEL, fallback: MODEL, env: childEnv(), timeoutMs: MINUTES_MS, kill: killTree, core: minutesCore });
+    const ms = Date.now() - t0;
+    console.log(`[${new Date().toLocaleTimeString()}] 회의내용 작성 ${Math.round(ms / 100) / 10}초${out.cost ? ` $${out.cost.toFixed(3)}` : ''}: ${out.content.length}자${input.research ? '' : ' (연구개발계획서 없음)'}`);
+    return { status: 200, body: { ok: true, model: FAST_MODEL, ms, content: out.content, reason: out.reason } };
+  } catch (e) {
+    console.log(`[${new Date().toLocaleTimeString()}] 회의내용 작성 실패: ${oneLine(e && e.message, 200)}`);
+    return { status: 502, body: { ok: false, kind: 'claude', error: oneLine((e && e.message) || e, 300) } };
+  } finally { classifyDone(); }
+}
+
 /* GitHub 새 커밋 확인·받기 (help-server/gitsync.js — 패널 제목 줄의 업데이트 단추, 2026-10-23). git 작업은 줄을 세워 한 번에 하나만 */
 function gitRun(fn) { const p = gitQueue.then(fn, fn); gitQueue = p.catch(() => {}); return p; }
 async function gitStatusCached(force) {
@@ -389,7 +408,7 @@ const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
     if (req.method === 'GET' && u.pathname === '/health') {
       return send(res, 200, { ok: true, name: 'krx-help', pid: process.pid, version: manifestVersion(), repo: ROOT, model: MODEL, cli: cliVersion, busy: running ? running.job.id : '',   // pid: 브릿지 실행기의 [서버 다시 띄우기](native/host.js restart)가 끌 프로세스
-        session: !!(state.session && Date.now() - state.session.at < RESUME_MS), git: true, images: shots.MAX, classify: FAST_MODEL, classifyPtcl: true, staff: STAFF_MODEL, staffFiles: true, allow: STAFF_MODEL,
+        session: !!(state.session && Date.now() - state.session.at < RESUME_MS), git: true, images: shots.MAX, classify: FAST_MODEL, classifyPtcl: true, staff: STAFF_MODEL, staffFiles: true, allow: STAFF_MODEL, minutes: FAST_MODEL,
         fetch: siteFetch.available() ? '' : FETCH_MODEL, fetchNote: siteFetch.available(), fetchBusy: siteFetch.busy() });
     }
     if (u.pathname === '/fetch' || u.pathname.startsWith('/fetch/')) return fetchRoute(req, res, u);   // 증빙 찾아오기 (site-fetch/)
@@ -422,6 +441,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && (u.pathname === '/staff' || u.pathname === '/allow')) {   // 참여연구원 변경 도우미 · 연구수당 도우미 (popup/staff-chat.js) — Help Chat 작업과 따로 돈다
       const r = await staffRequest(await readBody(req, STAFF_BODY), u.pathname === '/allow' ? 'allow' : 'staff');
+      return send(res, r.status, r.body);
+    }
+    if (req.method === 'POST' && u.pathname === '/minutes') {   // 회의록 회의내용 작성 (lib/prep-ai.js minutes) — Help Chat 작업과 따로 돈다
+      const r = await minutesRequest(await readBody(req, MINUTES_BODY));
       return send(res, r.status, r.body);
     }
     if (req.method === 'POST' && u.pathname === '/cancel') {
