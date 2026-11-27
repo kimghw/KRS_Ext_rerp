@@ -30,7 +30,8 @@ node help-server/server.js
 
 - 또는 `help-server\setup.cmd` 더블클릭(2026-10-21): Claude Code CLI 설치(없으면, 공식 install.ps1)/최신화(`claude update`) → `git pull --ff-only` → 서버 실행을 한 번에(내용은 `setup.ps1`). 설정 페이지 › LLM 연결이 이 파일을 안내한다(Win+R → `<확장 폴더>\help-server\setup.cmd` → Enter); 패널 제목 줄의 **B**(브릿지) 아이콘(서버가 없을 때만 보임)은 누르면 연결 지침(`lib/help-setup.js` 의 Claude Code 설정 프롬프트)을 클립보드에 복사하고 풍선 말에 이 길도 적는다(2026-10-23 사용자 "B를 클릭하면 연결 지침을 복사하게 해줘") — 브라우저 확장은 이 PC 에 프로그램을 띄우거나 설치할 수 없어 이 한 번은 사용자 몫.
 
-- 터미널을 열어 둔 동안만 동작한다(`127.0.0.1:8106`). **Claude 에 로그인한 Windows 사용자 계정으로** 실행해야 한다 — SYSTEM 계정의 Windows 서비스로 돌리면 로그인 정보가 없어 실패한다.
+- 또는 **창 없이**(2026-11-27): 패널 제목 줄의 **서버 실행** 아이콘(서버가 없을 때만, B 왼쪽) — Chrome 네이티브 메시징 호스트 `com.krs.krx_help`(`native/host.js`)가 서버를 떼어 띄운다(출력 `help-server/logs/server.log`). PC 마다 한 번 `native\install.ps1 [-ExtensionId <ID>]`(또는 `native\install.cmd`; setup.cmd 도 끝에 함)로 등록 — 없으면 아이콘이 등록 명령을 복사한다. 창이 없으니 끌 때는 8106 을 잡은 `node.exe` 를 멈춘다.
+- 터미널로 띄우면 그 창을 열어 둔 동안만 동작한다(`127.0.0.1:8106`). **Claude 에 로그인한 Windows 사용자 계정으로** 실행해야 한다 — SYSTEM 계정의 Windows 서비스로 돌리면 로그인 정보가 없어 실패한다.
 - 확인: 설정 페이지 › LLM 설정 › **연결 확인**(탭 이름 옆에 연결됨/연결 안 됨 — LLM 으로 하는 기능은 연결돼 있을 때만 켜짐), 또는 `curl http://127.0.0.1:8106/health`.
 - 포트 8106 은 `/port_manager` 대장에 `kr_ext_rerp` 로 등록돼 있다.
 

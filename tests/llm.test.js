@@ -14,7 +14,7 @@ const test = (name, fn) => queue.push([name, fn]);
 let store = {}, sets = 0;
 globalThis.chrome = { storage: { local: {
   get: async (k) => { const out = {}; for (const x of [].concat(k)) if (x in store) out[x] = JSON.parse(JSON.stringify(store[x])); return out; },
-  set: async (o) => { sets++; for (const [k, v] of Object.entries(o)) store[k] = JSON.parse(JSON.stringify(v)); },
+  set: async (o) => { if ('llmStatus' in o) sets++; for (const [k, v] of Object.entries(o)) store[k] = JSON.parse(JSON.stringify(v)); },
 } } };
 let reply = null, calls = 0;
 globalThis.fetch = async (url) => {

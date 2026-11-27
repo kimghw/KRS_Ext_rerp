@@ -458,6 +458,7 @@
     const hp = Object.assign({}, S.DEFAULTS.help, s.help || {});   // Help Chat (로컬 Help 서버)
     $('helpEnabled').checked = hp.enabled !== false;
     $('helpUrl').value = hp.url || '';
+    $('helpAutoStart').checked = hp.autoStart !== false;   // 서버가 없으면 자동 실행 (background.js helpAutoStart)
     $('teamsMcpUrl').value = ((s.teams || {}).mcpUrl) || S.DEFAULTS.teams.mcpUrl;   // 팀즈 MCP (lib/teams-mcp.js)
     $('teamsTemplate').value = (s.teams || {}).template || '';   // 팀즈 글 템플릿 — 비면 기본(placeholder 는 lib/collect.js TEMPLATE)
     if (typeof KRX_COLLECT !== 'undefined') $('teamsTemplate').placeholder = KRX_COLLECT.TEMPLATE;
@@ -572,7 +573,7 @@
         shareWith: $('plusShareWith').checked ? 'participants' : 'none'             // 과제 폴더를 만들 때 참여연구원에게 자동 공유(편집)
       },
       teams: { mcpUrl: teamsBase(), template: $('teamsTemplate').value.trim().slice(0, 600) },   // 팀즈 MCP 주소(이 PC 만) · 팀즈 글 템플릿(자리표 — lib/collect.js)
-      help: { enabled: $('helpEnabled').checked, url: $('helpUrl').value.trim().replace(/\/+$/, '') || S.DEFAULTS.help.url, autoPick: $('helpAutoPick').checked,
+      help: { enabled: $('helpEnabled').checked, url: $('helpUrl').value.trim().replace(/\/+$/, '') || S.DEFAULTS.help.url, autoStart: $('helpAutoStart').checked, autoPick: $('helpAutoPick').checked,
         autoPtcl: $('helpAutoPtcl').checked, ptclGuide: $('helpPtclGuide').value.trim().slice(0, 300), fetch: $('helpFetch').checked, subAuto: $('helpSubAuto').checked, fetchDocs: kindDocsNow(),
         api: { use: apiUseVal(), model: $('apiModel').value || S.DEFAULTS.help.api.model } },
       claimHelper: {

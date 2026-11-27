@@ -419,6 +419,7 @@
       <button type="button" id="btnHelpProbe" class="btn">연결 확인</button>
     </div>
     <p class="field-hint" id="helpUrlHint">이 PC의 localhost 또는 127.0.0.1 주소를 사용합니다.</p>
+    <label class="check setting-toggle"><input type="checkbox" id="helpAutoStart"><span class="setting-copy"><strong>서버가 없으면 자동 실행</strong><span>브라우저를 켤 때와 패널을 열거나 자동 갱신할 때 Help 서버가 없으면 창 없이 띄웁니다(출력: <code>help-server/logs/server.log</code>). 처음 한 번 브릿지 실행기 등록이 필요합니다 — 확장 폴더의 <code>native\install.cmd</code> 더블클릭, 또는 패널 제목 줄의 전원 아이콘이 복사해 주는 명령.</span></span></label>
     <span id="helpProbeStatus" class="status" role="status"></span>
     <div class="row" id="llmSetupRow" hidden><button type="button" id="btnLlmSetup" class="btn" title="Help 서버를 아직 못 붙인 PC 용: 준비물 확인(Node · git · Claude Code CLI · 로그인) · 포트 확인 · 별도 터미널에서 서버 실행 · /health 확인을 Claude Code 에 시키는 글(lib/help-setup.js)을 복사합니다 — 저장소 폴더(확장을 로드한 폴더)에서 연 Claude Code 에 붙여 넣으세요">Claude Code 설정 프롬프트 복사</button> <span id="llmSetupStatus" class="status"></span>
       <span class="field-hint">브릿지(Help 서버) 한 번에 준비 — 패널 제목 줄의 <b>B</b> 아이콘이 여기로 옵니다. ① <kbd>Win</kbd>+<kbd>R</kbd> ② 확장 폴더 경로(chrome://extensions 의 이 확장 카드에 보이는 경로) 뒤에 <code>\help-server\setup.cmd</code> 를 붙여 입력하고 Enter ③ 뜨는 창에서 Claude Code CLI 설치(없으면)/최신화 · <code>git pull</code> · Help 서버 실행이 차례로 되고, 창을 열어 둔 동안 연결됩니다. 로그인이 안 돼 있으면 다른 터미널에서 <code>claude</code> → <code>/login</code>.</span></div>
