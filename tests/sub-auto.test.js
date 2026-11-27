@@ -254,15 +254,21 @@ test('remember: 같은 카드의 다른 결제일은 새 줄, 다음 달 같은 
   assert.strictEqual(store.subClaimHist[HK].card4, '4126'); assert.strictEqual(store.subClaimHist[HK].day, 9);
 });
 
-test('checkDoc: 서류에 보인 승인번호·카드가 다르거나 같은 영수증·파일을 다른 거래에 가져왔으면 멈춤', () => {
+test('checkDoc: 청구서 번호만 — 같은 청구서를 다른 거래에 가져왔으면 멈춤 · 번호를 모르면 대조 안 함 · 옛 결과는 matched 글에서', () => {
   const meta = { appr: '00403260', card4: '4126' };
   assert.strictEqual(A.checkDoc(null, meta, 'k', {}).ok, true, '찾아온 것이 없으면 대조할 것 없음');
-  assert.strictEqual(A.checkDoc({ ref: 'R-1' }, meta, 'k', { k: { ref: 'R-1' } }).ok, true, '자기 자신은 빼고');
-  assert.strictEqual(A.checkDoc({ apprSeen: '00403260', card4Seen: '4126' }, meta, 'k', {}).ok, true);
-  assert(/승인번호\(11112222\)가 이 거래\(00403260\)와 다름/.test(A.checkDoc({ apprSeen: '11112222' }, meta, 'k', {}).why));
-  assert(/카드\(끝 9999\)/.test(A.checkDoc({ card4Seen: '**** 9999' }, meta, 'k', {}).why));
-  assert(/같은 영수증\(2845-1234\)을 다른 거래\(승인번호 777\)/.test(A.checkDoc({ ref: '2845-1234' }, meta, 'k', { '777|4126': { ref: '#28451234' } }).why), '번호 모양(#·-)이 달라도');
-  assert(/같은 서류 파일/.test(A.checkDoc({ hashes: ['aa', 'bb'] }, meta, 'k', { '777|4126': { hashes: ['bb'] } }).why));
+  assert.strictEqual(A.checkDoc({ ref: 'R-100' }, meta, 'k', { k: { ref: 'R-100' } }).ok, true, '자기 자신은 빼고');
+  assert.strictEqual(A.checkDoc({ apprSeen: '1111', card4Seen: '9999' }, meta, 'k', {}).ok, true, '승인번호·카드 칸은 보지 않음');
+  assert(/같은 청구서\(97E35CF7-0019\)를 다른 거래\(승인번호 777\)/.test(A.checkDoc({ ref: '97E35CF7-0019' }, meta, 'k', { '777|4126': { ref: '#97E35CF7-0019' } }).why), '번호 모양(#)이 달라도');
+  assert(/같은 청구서/.test(A.checkDoc({ ref: '97E35CF7-0019' }, meta, 'k', { '777|4126': { matched: '2026-11-24 · ₩299,000 · 청구서 #97E35CF7-0019 / 영수증 #2502-2148-8894' } }).why), '옛 결과는 matched 글에서');
+});
+
+test('refOf: ref 칸, 없으면 matched 글의 청구서 번호(ChatGPT·Claude·Azure)', () => {
+  assert.strictEqual(A.refOf({ ref: '97E35CF7-0019' }), '97E35CF7-0019');
+  assert.strictEqual(A.refOf({ matched: '2026-11-24 · ₩299,000 · 청구서 #97E35CF7-0019 / 영수증 #2502-2148-8894 · Visa •••• 4126' }), '97E35CF7-0019');
+  assert.strictEqual(A.refOf({ matched: '7/22 US$1,320 · Invoice number C65C9E38-0034' }), 'C65C9E38-0034');
+  assert.strictEqual(A.refOf({ matched: '인보이스 ID G198084256 = 카드 가맹점 이름의 G 번호' }), 'G198084256');
+  assert.strictEqual(A.refOf({ matched: '주문 2026-10-06' }), '');
 });
 
 test('scan: 같은 날 같은 금액 두 계정 — 둘째가 같은 영수증을 가져오면 그 거래는 신청하지 않음', async () => {
@@ -274,7 +280,7 @@ test('scan: 같은 날 같은 금액 두 계정 — 둘째가 같은 영수증�
   const g = (appr) => tx({ apprNo: appr, shop: 'OPENAI *CHATGPT SUBSCR', amount: 29000, usedDate: '20261105' });
   const keep = globalThis.KRX_PREP_FETCH.start;
   globalThis.KRX_PREP_FETCH.start = async (key) => {   // 두 번 모두 같은 영수증
-    store.prepFetch = Object.assign({}, store.prepFetch, { [key]: { state: 'done', matched: '결제 2026-11-05', ref: 'RCPT-1', hashes: ['h1'] } });
+    store.prepFetch = Object.assign({}, store.prepFetch, { [key]: { state: 'done', matched: '결제 2026-11-05', ref: '97E35CF7-0019' } });
     store.claimPrep[key].files.push({ id: 'f-' + key, kind: '거래명세서' });
     return { ok: true };
   };
@@ -283,7 +289,7 @@ test('scan: 같은 날 같은 금액 두 계정 — 둘째가 같은 영수증�
   try { await A.scan(dataOf([g('A2'), g('B2')])); } finally { globalThis.KRX_PREP_FETCH.start = keep; }
   assert.deepStrictEqual(runs, ['A2|4126'], '첫 거래만');
   const st = store.subAuto['B2|4126'];
-  assert.strictEqual(st.state, 'failed'); assert(/찾아온 서류 확인에서 멈춤: 같은 영수증\(RCPT-1\)을 다른 거래\(승인번호 A2\)/.test(st.msg), st.msg);
+  assert.strictEqual(st.state, 'failed'); assert(/찾아온 서류 확인에서 멈춤: 같은 청구서\(97E35CF7-0019\)를 다른 거래\(승인번호 A2\)/.test(st.msg), st.msg);
 });
 
 test('timeGap · refPrefix: 승인 시각 차이(자정 넘어도) · Stripe 청구서 번호 앞부분', () => {
@@ -317,7 +323,7 @@ test('scan: 같은 날 같은 금액 두 계정 — 승인 시각이 가까운 �
   globalThis.KRX_PREP_FETCH.start = async (key, meta) => {
     sent[key] = meta.prevRef;
     const pre = meta.prevRef.split('-')[0];
-    store.prepFetch = Object.assign({}, store.prepFetch, { [key]: { state: 'done', matched: '', ref: pre + '-0099', hashes: [key] } });
+    store.prepFetch = Object.assign({}, store.prepFetch, { [key]: { state: 'done', matched: '', ref: pre + '-0099' } });
     store.claimPrep[key].files.push({ id: 'f-' + key, kind: '거래명세서' });
     return { ok: true };
   };
@@ -351,6 +357,14 @@ test('scan: 같은 카드·같은 금액으로 결제일이 붙은 두 구독(5�
   await A.scan(dataOf([g('Y', '20261106'), g('X', '20261105')]));
   assert.strictEqual(store.claimPrep['X|4126'].ptcl, '계정A 11월 사용분', '5일 결제 → 5일 줄');
   assert.strictEqual(store.claimPrep['Y|4126'].ptcl, '계정B 11월 사용분', '6일 결제 → 6일 줄');
+});
+
+test('migrate: 청구서 번호가 빈 줄은 그 청구의 찾아오기 결과(matched 글)에서 채움', async () => {
+  reset();
+  store.subClaimHist = { 's-gpt|P|4126|00103780': { site: 's-gpt', prjNo: 'P', card4: '4126', appr: '00103780', amount: 306840, usedDate: '20261124', type: 'T', ptcl: 'x' } };
+  store.prepFetch = { '00103780|4126': { state: 'done', matched: '2026-11-24 · ₩299,000 · 청구서 #97E35CF7-0019 / 영수증 #2502-2148-8894' } };
+  await A.migrate();
+  assert.strictEqual(store.subClaimHist['s-gpt|P|4126|00103780'].ref, '97E35CF7-0019');
 });
 
 (async () => {
