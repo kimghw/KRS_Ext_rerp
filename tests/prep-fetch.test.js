@@ -221,6 +221,21 @@ test('받은 서류 → 첨부 파일: 종류를 정해 두고(fetch) 자동 분
   assert.ok(blobs.has(f.id));
 });
 
+test('받은 서류의 base 에 확장자가 없어도 올리는 이름에는 확장자가 붙음 (없으면 ERP 첨부가 "올릴 수 있는 파일 없음")', async () => {
+  reset();
+  const r = await PS.addFetched('00403260|4126', { appr: '00403260', card4: '4126' }, [
+    { name: 'G198084256.pdf', base: 'Azure_인보이스_G198084256', kind: '거래명세서', mime: 'application/pdf', blob: new Blob(['%PDF'], { type: 'application/pdf' }) },
+  ], '찾아오기: Azure');
+  const f = r.entry.files[0];
+  assert.strictEqual(f.name, '거래명세서_Azure_인보이스_G198084256.pdf');
+  // 고치기 전에 확장자 없이 저장된 항목: 올릴 때(getEntry) 붙임
+  await PS.addFiles('00403260|4126', { appr: '00403260', card4: '4126' }, [{ name: '인보이스_Azure_인보이스_G198084256', mime: 'application/pdf', b64: Buffer.from('%PDF').toString('base64') }]);
+  const g = await PS.getEntry('00403260', '4126', true);
+  assert.strictEqual(g.files[1].name, '인보이스_Azure_인보이스_G198084256.pdf');
+  assert.strictEqual(PS.withExt('a.hwp', 'b.pdf', 'application/pdf'), 'a.hwp');   // 이미 확장자가 있으면 그대로
+  assert.strictEqual(PS.withExt('메모', '', 'application/x-unknown'), '메모');
+});
+
 /* ---------- lib/prep-fetch.js ---------- */
 test('등록: 비밀번호는 확장 페이지에서 온 것만 저장, 고쳐 저장해도 기억한 찾는 방법·마지막 결과는 남김', async () => {
   reset();
