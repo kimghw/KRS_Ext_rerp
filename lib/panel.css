@@ -191,6 +191,10 @@ a.krext-chip:hover { filter: brightness(.94); }
 .krext-bgt tbody tr.krext-bgt-plan td { color: #4b5563; border-bottom: 1px dotted #e3ddf5; }
 .krext-bgt tr.krext-bgt-plan .krext-bgt-nm, .krext-bgt tr.krext-bgt-orphan .krext-bgt-nm { white-space: normal; }
 .krext-bgt tbody tr.krext-bgt-orphan td { color: #6b7480; border-top: 1px dashed #d9d2f2; }
+/* 과제집행비율 표 머리글 "비목" 옆 톱니(bgt-all) — 켜면 설정에서 제외한 비목도 흐리게 (합계 제외). 2026-12-01 */
+.krext-bgt th > .krext-ico-btn[data-act="bgt-all"] { margin-left: 6px; vertical-align: middle; color: #8a919c; }
+.krext-bgt th > .krext-ico-btn[data-act="bgt-all"].krext-on { color: #6b5cc4; background: #e6e0fa; border-color: #d9d2f2; }
+.krext-bgt tbody tr.krext-bgt-excl td { color: #8a919c; }
 .krext-plan-ind { color: #a89ed6; margin-right: 2px; }
 .krext-plan-nm { font-weight: 600; color: #4a3d8f; }
 .krext-plan-rate { color: #6b5cc4; }

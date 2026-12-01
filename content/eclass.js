@@ -189,6 +189,7 @@
       else if (act === 'llm-prompt') { ev.preventDefault(); safe(() => KRX_RENDER.copyLlmPrompt(btn, state, 'eClass 패널 제목 줄')); }   // 제목 줄 B(브릿지) 아이콘(Help 서버가 없을 때만) → 연결 지침(lib/help-setup.js 의 설정 프롬프트)을 클립보드에, 잠깐 ✓ (2026-10-23 사용자 "B를 클릭하면 연결 지침을 복사하게 해줘")
       else if (act === 'help-start') { ev.preventDefault(); safe(() => KRX_RENDER.startHelp(state, draw)); }   // 제목 줄 [서버 실행](Help 서버가 없을 때만) → background.js helpStart (네이티브 호스트로 서버를 창 없이, 2026-11-27)
       else if (act === 'toggle') { if (ev.target.closest('a')) return; ev.preventDefault(); state.collapsed = !state.collapsed; safe(() => chrome.storage.local.set({ panelCollapsed: state.collapsed })); draw(); }
+      else if (act === 'bgt-all') { ev.preventDefault(); const k = btn.dataset.prj; if (!state.bgtAll) state.bgtAll = new Set(); if (state.bgtAll.has(k)) state.bgtAll.delete(k); else state.bgtAll.add(k); draw(); }   // 과제집행비율 표 머리글 톱니 — 설정에서 제외한 비목도 보이기 (lib/render.js budgetTable, 저장 안 함)
       else if (act === 'prj') { ev.preventDefault(); const k = btn.dataset.prj; if (state.expanded.has(k)) state.expanded.delete(k); else state.expanded.add(k); draw(); }
       else if (act === 'view') { ev.preventDefault(); state.view = btn.dataset.view === 'card' ? 'card' : 'project'; safe(() => chrome.storage.local.set({ panelView: state.view })); draw(); }
       else if (act === 'section') {   // 본문 스위치 또는 헤더 칩(미청구/집행비율). 접힌 패널이면 펼친다

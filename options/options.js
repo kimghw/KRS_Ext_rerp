@@ -233,6 +233,11 @@
     cacheData = (await chrome.storage.local.get('cache')).cache || null;
     renderBgtItems();
   }
+  // 예상 비용의 인건비·간접비 잔액 모두 사용 — 바꾸면 바로 저장 (비목 선택처럼, 2026-12-02)
+  $('planAutoFull').addEventListener('change', async () => {
+    try { const cur = await S.load(); cur.planAutoFull = $('planAutoFull').checked; await S.save(cur); setStatus('planAutoStatus', '적용했습니다. 패널은 자동으로 다시 조회됩니다.'); }
+    catch (e) { setStatus('planAutoStatus', '적용 실패: ' + String((e && e.message) || e), true); }
+  });
   const setAllBgt = (on) => { for (const it of collectBgtItems()) bgtInclude[it.name] = on; renderBgtItems(); onBgtChanged(); };
   $('btnBgtAll').addEventListener('click', () => setAllBgt(true));
   $('btnBgtNone').addEventListener('click', () => setAllBgt(false));
@@ -497,6 +502,7 @@
     updateRcmsSummary();
     bgtInclude =Object.assign({}, s.budgetItemInclude || {});
     bgtDefaultKeys = (s.budgetExcludeDefault || []).map(normNm).filter(Boolean);
+    $('planAutoFull').checked = s.planAutoFull !== false;   // 예상 비용: 인건비·간접비 잔액 모두 사용 (기본 켜짐)
     renderBgtItems();
     const u = s.unapproved || {};
     $('unapServiceId').value = u.serviceId || '';
@@ -557,6 +563,7 @@
       autoRefresh: $('autoRefresh').checked,
       hideZeroProjects: $('hideZeroProjects').checked,
       projectStatusKeyword: $('projectStatusKeyword').value.trim(),
+      planAutoFull: $('planAutoFull').checked,   // 예상 비용: 인건비·간접비는 남은 예산잔액 모두 사용 (lib/plan.js itemPlan)
       budgetItemInclude: Object.assign({}, bgtInclude),   // 비목 선택 구역에서 고른 포함/제외 (체크 변경 시 즉시 저장되기도 함)
       excludedProjects: Array.from(excluded),
       onlyMyProjects: $('onlyMyProjects').checked,
