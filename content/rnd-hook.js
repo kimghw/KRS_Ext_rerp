@@ -237,6 +237,16 @@
       });
     } catch (e) {}
   })();
+  /* ---- 비밀번호 변경 창 닫기 (rnd-pwhide.js 가 krext-pw-skip 을 보냄): 레이아웃이 $.blockUI({ message: $('#div_chng_pw') }) 로 띄운 창을
+   * ERP 가 변경 성공 뒤(fn_chngPw) 하는 그대로 닫는다 — 깔개·입력 차단을 걷고, 이 창을 기다리던 공지 팝업을 이어 연다. 서버 호출 없음 ---- */
+  (function pwSkip() {
+    try {
+      document.addEventListener('krext-pw-skip', () => {
+        try { $.unblockUI(); } catch (e) {}
+        try { if (typeof UnifiedPopupManager !== 'undefined') { UnifiedPopupManager.waitingForPasswordPopup = false; UnifiedPopupManager.tryInitAfterAllPopups(); } } catch (e) {}
+      });
+    } catch (e) {}
+  })();
   /* ---- window.open 이 팝업 차단으로 막히면(null 반환) 같은 출처의 모든 프레임에 krext-popup-blocked 를 알린다 (첨부 창을 자동으로 열 때 안내용) ---- */
   (function popupBlockedNotice() {
     try {
