@@ -1499,18 +1499,9 @@
    * appr0043_04 {…, APPRLINE_SEQ_NO} → REC[{APPR_ORD, DEPT_USER_GB(1 부서/2 사용자), APPR_USER_ID, USER_NM, POS_NM/APPR_POS_NM/APPR_POS_CD, DEPT_CD, DEPT_NM, APPRLINE_USER_GB(2 결재/3 합의/4 공람/5 접수/6 감사)}] 로 표에 그린다
    * (열릴 때는 select 가 아직 비어 APPRLINE_SEQ_NO 없이 조회돼 표가 비고, 사용자가 결재선을 골라야 채워짐). "결재요청"(#applyApprLine → uf_rcomm_0043_13Params)은 표의 행으로 action09("out") =
    * appr0043_12 {USEFAC_SEQ_NO, USER_ID, APPRLINE_NM:"최근결재선", APPRLINE_SEQ_NO, REC[행]} (내 최근결재선 등록. 같은 사람이 결재자·공람자면 alert 후 중단, 그 밖의 중복은 뒤 행 제거, 순번은 1부터 연속) 뒤
-   * opener.uf_rcomm_0043_01Params(POP_KEY(문서에 없음), null) → 500ms 뒤 ctl.uf_submit(5) → rexpe_0001_01_c003. 여기서는 결재자 행이 있는 첫 결재선(이름 있는 결재선 먼저, 최근결재선은 마지막)을 바탕으로
+   * opener.uf_rcomm_0043_01Params(POP_KEY(문서에 없음), null) → 500ms 뒤 ctl.uf_submit(5) → rexpe_0001_01_c003. 여기서는 과제별 위임전결(설정 › 과제 선택에서 고른 결재선 → 약칭과 같은 이름의 결재선, AL.choose — 2026-12-02)이 있으면 그 결재선,
+   * 없으면 결재자 행이 있는 첫 결재선(이름 있는 결재선 먼저, 최근결재선은 마지막)을 바탕으로
    * 위임전결을 맞춰(lib/appr-line.js — 신청자가 과제책임자가 아니면 과제책임자 결재를 맨 앞에, 본인이면 그대로; 2026-11-26) 같은 순서로 처리한다 */
-  /* 인적정보 검색(rcomm_0008_01 — lib/rnd-api.js searchPerson 과 같은 입력; 이 기관은 직원이 사용자 USER_GB 20 → r002) → REC 원본 행 */
-  async function searchPeople(name) {
-    const q = String(name || '').replace(/\s/g, '');
-    if (!q) return [];
-    const base = { SEARCH_NM: q, USER_GRP_CD: '', WORK_STS: '전체', DGR_CLSS_CD: '전체', DSQL: '', ACT_YN: 'Y', SEARCH_TYPE: 'B', POP_KEY: '1', WORK_PGM_ID: 'rcomm_008_01.act', PRJ_RSPR_EMP_YN: 'N', EMP_CLSS_CD: '', BIZ_NO: '', BIZ_NM: '', REQUEST_URL: '', INC_SSN: '' };
-    const recOf = (d) => (Array.isArray(d && d.REC) ? d.REC : []);
-    let rec = recOf(await jct('rcomm_0008_01_r002', Object.assign({}, base, { USER_GB: '20' })));
-    if (!rec.length) rec = recOf(await jct('rcomm_0008_01_r001', Object.assign({}, base, { USER_GB: '' })));
-    return rec;
-  }
   async function handleGeneralApprPopup(url, params) {
     setSt('apply', '결재선(일반) 정하는 중…');
     let doc = null;
@@ -1531,45 +1522,77 @@
     const p = params || {};
     const prjNo = String(p.PRJ_NO || '') || val('PRJ_NO') || hidVal('PRJ_NO');
     if (!prjNo) return { ok: false, error: '과제번호를 몰라 과제책임자 결재가 필요한지 알 수 없습니다 — 탭에서 신청 버튼으로 결재선을 고르세요' };
-    const added = await new Promise((res) => { try { chrome.storage.local.get('apprLeadAdded', (o) => res((o && o.apprLeadAdded) || null)); } catch (e) { res(null); } });   // 지난번 최근결재선 앞에 넣은 과제책임자
-    let picked = null, rows = [], names = [], r004 = null;
+    const loc = await new Promise((res) => { try { chrome.storage.local.get(['apprLeadAdded', 'projectAliases'], (o) => res(o || {})); } catch (e) { res({}); } });
+    const added = loc.apprLeadAdded || null;   // 지난번 최근결재선 앞에 넣은 과제책임자
+    let want = '', dflt = '', auto = true, made = '', rule = {}, dOrder = [];   // 과제별 위임전결 — 설정 › 과제 선택: 이 과제의 결재선 이름 · 기본 결재선 · 과제책임자 자리(소장·원장이면 팀장 뒤 'last') (2026-12-02)
+    try {
+      const st = await S.load();
+      rule = ((st && st.apprRules) || {})[prjNo] || {};
+      want = String(rule.line || '').trim(); dflt = String((st && st.apprLineDefault) || '').trim();
+      auto = !(st && st.apprLineAuto === false);
+      dOrder = (st && st.apprOrderDefault) || [];   // 기본 결재 차례 — 과제 차례를 정하지 않은 과제(새 과제 포함)   // 약칭 결재선이 없으면 신청 때 만들기 (기본 켜짐)
+    } catch (e) {}
+    const alias = String(((loc.projectAliases && typeof loc.projectAliases === 'object') ? loc.projectAliases : {})[prjNo] || '').trim();
+    let picked = null, rows = [], names = [], r004 = null, src = '';
     try {
       const d = await jct('appr0043_05', { USEFAC_SEQ_NO: usefac, USER_ID: userId });
       let opts = (Array.isArray(d && d.REC) ? d.REC : []).map((r) => ({ key: String(r.KEY == null ? '' : r.KEY), name: String(r.DAT || '') }));
       if (opts.length && opts[0].key !== '0') opts.unshift({ key: '0', name: '최근결재선' });
       if (!opts.length) return { ok: false, error: '저장된 결재선이 없습니다 — R&D ERP 전자결재 › 결재선관리에서 개인결재선을 먼저 등록하세요' };
+      // 약칭 결재선 자동 생성 (2026-12-02): 이 과제를 따로 고르지 않았으면 백그라운드가 약칭 이름의 결재선을 맞춘다 — 없으면 바탕 결재선 + 과제책임자 + 앞·뒤 결재자로 만들고(appr0043_08),
+      //   확장이 만든 것인데 설정이 바뀌었으면 고친다(appr0043_32). 사용자가 직접 만든 같은 이름의 결재선은 그대로. 만들거나 고쳤으면 목록을 다시 받는다
+      if (auto && alias && !want) {
+        setSt('apply', `약칭 결재선 "${alias}" 확인 중…`);
+        let mk = null;
+        try { mk = await chrome.runtime.sendMessage({ type: 'apprLineMake', prjNos: [prjNo] }); } catch (e) { mk = { ok: false, error: String((e && e.message) || e) }; }
+        const one = mk && mk.ok && (mk.results || [])[0];
+        if (one && (one.state === 'made' || one.state === 'updated')) {
+          made = one.state;
+          const d2 = await jct('appr0043_05', { USEFAC_SEQ_NO: usefac, USER_ID: userId });
+          opts = (Array.isArray(d2 && d2.REC) ? d2.REC : []).map((r) => ({ key: String(r.KEY == null ? '' : r.KEY), name: String(r.DAT || '') }));
+          if (opts.length && opts[0].key !== '0') opts.unshift({ key: '0', name: '최근결재선' });
+        } else if (!one || one.state === 'error') log('약칭 결재선 만들기 못 함', mk);   // 못 만들면 예전처럼 기본 결재선 + 과제책임자로 (same · exists 는 그대로 씀)
+      }
       names = opts.map((o) => o.name);
-      opts = AL.orderOptions(opts);   // 이름 있는 결재선 먼저 — 최근결재선은 지난 신청의 과제책임자가 남아 있을 수 있음
-      for (const o of opts) {
+      // 과제에 고른 결재선 → 약칭과 같은 이름의 결재선 → 이름 있는 결재선 먼저(최근결재선은 지난 신청의 과제책임자가 남아 있을 수 있음)
+      const ch = AL.choose(opts, want, alias, dflt);
+      if (!ch.ok) return ch;
+      src = ch.src;
+      for (const o of ch.opts) {
         const r = await jct('appr0043_04', { USEFAC_SEQ_NO: usefac, USER_ID: userId, APPRLINE_SEQ_NO: o.key });
         const rec = Array.isArray(r && r.REC) ? r.REC : [];
         if (rec.length) { picked = o; rows = rec; break; }
       }
+      if (!picked && src) return { ok: false, error: `${src === 'setting' ? '이 과제에 설정한' : src === 'alias' ? '과제 약칭과 같은 이름의' : '기본'} 결재선 "${ch.opts[0].name}" 에 결재자가 없습니다 — R&D ERP 결재선관리에서 결재자를 넣거나 설정 › 과제 선택에서 다른 결재선을 고르세요` };
       if (!picked) return { ok: false, error: `결재선(${names.join(', ')})에 결재자가 없습니다 — 탭에서 신청 버튼을 눌러 결재선을 고르세요` };
       r004 = await jct('rcomm_0043_01_r004', { USEFAC_SEQ_NO: usefac, PRJ_NO: prjNo });   // 과제책임자 (ERP 결재선 팝업 "과제책임자"(80)와 같은 서비스)
     } catch (e) { return { ok: false, error: `결재선 조회 실패: ${(e && e.message) || e}` }; }
     let base = AL.toRec(rows);   // 팝업 표의 행(action58) → 등록 입력(action09)
-    if (picked.key === '0' && added && added.user === userId) base = AL.stripAdded(base, added.id);
+    if (picked.key === '0' && added && added.user === userId) base = AL.stripAdded(base, Array.isArray(added.ids) ? added.ids : [added.id]);   // 지난번 넣은 사람(옛 기록은 id 하나)
     const chk = AL.check(base);
     if (!chk.ok) return chk;
-    // 위임전결: 신청자가 과제책임자가 아니면 과제책임자 결재(맨 앞), 본인이면 저장된 결재선 그대로
+    // 결재 차례(과제책임자 · 팀장 · 더한 사람 — 설정 › 과제 선택): 본인이 과제책임자면 그 단계는 빠짐, 바탕 결재선에 이미 있는 사람은 그 자리
     const myNm = val('USER_NM') || await (async () => { const r = await pageGet('user.USER_NM'); return r.ok && r.value != null ? String(r.value).trim() : ''; })();
     let lead = AL.leadOf(r004, []);
-    if (lead && AL.whoIs({ id: userId, name: myNm }, lead) === 'other' && !chk.rec.some((r) => r.APPR_USER_ID === lead.id) && !lead.dept) {
-      try { lead = AL.leadOf(r004, await searchPeople(lead.name)); } catch (e) { log('과제책임자 인적정보 검색 실패', e); }   // 결재선 행의 부서·직급 (없어도 결재자 ID 로 올림)
+    if (lead) {   // 결재선 편집 팝업의 사용자 검색 — 부서·직위 코드 + 직책(차례를 따로 정하지 않았으면 소장·원장은 팀장 뒤)
+      try { const u = await jct('rappr_0005_01_r0002', { USER_NM: lead.name, USER_ID: '', DEPT_NM: '' }); lead = AL.leadWith(lead, Array.isArray(u && u.REC) ? u.REC : []); }
+      catch (e) { log('과제책임자 사용자 검색 실패', e); }   // 없어도 결재자 ID 로 올림
     }
-    const fin = AL.withLead(chk.rec, { id: userId, name: myNm }, lead);
+    const fin = AL.compose(chk.rec, { id: userId, name: myNm }, lead, AL.orderOf(rule, lead && lead.duty, dOrder));
     if (!fin.ok) return fin;
-    const kept = fin.rec;
+    const chk2 = AL.check(fin.rec);
+    if (!chk2.ok) return chk2;
+    const kept = chk2.rec;
     const who = kept.map((r) => r.USER_NM).filter(Boolean).join(' → ');
     const lname = (lead && lead.name) || '';
-    apprNote = `결재선 ${picked.name}${fin.mode === 'added' ? ` + 과제책임자 ${lname}` : fin.mode === 'self' ? ' (과제책임자 본인)' : ` (과제책임자 ${lname} 포함)`}: ${who}`;
+    apprNote = `결재선 ${picked.name}${src === 'setting' ? '(과제 설정)' : src === 'alias' ? (made === 'made' ? '(약칭 — 새로 만듦)' : made === 'updated' ? '(약칭 — 고침)' : '(약칭)') : src === 'default' ? '(기본)' : ''}${fin.mode === 'added' ? ` + 과제책임자 ${lname}` : fin.mode === 'self' ? ' (과제책임자 본인)' : ` (과제책임자 ${lname} 포함)`}${fin.added.length ? ` + ${fin.added.join('·')}` : ''}: ${who}`;
     log('결재선(일반)', picked.name, fin.mode, who, kept);
     setSt('apply', `결재요청 보내는 중… (${apprNote})`);
     // 등록은 늘 최근결재선(0)으로 — 팝업은 고른 결재선 KEY 를 보내지만, 이름 있는 결재선 KEY 로 보내면 과제책임자를 넣은 줄이 그 결재선(결재선관리)에 덮어써질 수 있어 지금까지 써 온 0 으로만
     try { await jct('appr0043_12', { USEFAC_SEQ_NO: usefac, USER_ID: userId, APPRLINE_NM: '최근결재선', APPRLINE_SEQ_NO: '0', REC: kept }); }
     catch (e) { return { ok: false, error: `최근결재선 등록(appr0043_12) 실패: ${(e && e.message) || e}` }; }
-    try { chrome.storage.local.set({ apprLeadAdded: fin.mode === 'added' ? { user: userId, id: lead.id, at: Date.now() } : null }); } catch (e) {}
+    const ids = kept.map((r) => r.APPR_USER_ID).filter((id) => id && !chk.rec.some((r) => r.APPR_USER_ID === id));   // 이번에 바탕 결재선에 더한 사람(과제책임자·더한 사람) — 다음 번 최근결재선 바탕에서 뗌
+    try { chrome.storage.local.set({ apprLeadAdded: ids.length ? { user: userId, ids, at: Date.now() } : null }); } catch (e) {}
     const r = await pageCall('uf_rcomm_0043_01Params', [null, null]);   // 팝업처럼 결재선 객체 없이 → 500ms 뒤 ctl.uf_submit(5) → rexpe_0001_01_c003
     if (!r.ok) return { ok: false, error: `화면 콜백(uf_rcomm_0043_01Params) 호출 실패: ${r.error}` };
     return { ok: true };

@@ -1,5 +1,5 @@
 /* 서비스워커: 데이터 수집/캐시, 배지, 캡처 로그 저장, 주기 갱신 */
-importScripts('lib/format.js', 'lib/settings.js', 'lib/rnd-api.js', 'lib/hr-api.js', 'lib/llm.js', 'lib/gitsync.js', 'lib/mcp-client.js', 'lib/teams-mcp.js', 'lib/prep-store.js', 'lib/classify-core.js', 'lib/minutes-core.js', 'lib/claude-api.js', 'lib/prep-ai.js', 'lib/fetch-sites.js', 'lib/prep-fetch.js', 'lib/sub-auto.js','lib/rcms.js',   // llm: Help 서버(LLM) 연결 상태 → storage.local.llmStatus · classify-core·claude-api: 자동 분류를 Claude API 로 직접 (0.8.6) · prep-fetch: 청구 준비의 증빙 찾아오기 (Help 서버 → site-fetch/)
+importScripts('lib/format.js', 'lib/settings.js', 'lib/rnd-api.js', 'lib/hr-api.js', 'lib/llm.js', 'lib/gitsync.js', 'lib/mcp-client.js', 'lib/teams-mcp.js', 'lib/prep-store.js', 'lib/classify-core.js', 'lib/minutes-core.js', 'lib/claude-api.js', 'lib/prep-ai.js', 'lib/fetch-sites.js', 'lib/prep-fetch.js', 'lib/sub-auto.js','lib/rcms.js', 'lib/appr-line.js',   // llm: Help 서버(LLM) 연결 상태 → storage.local.llmStatus · classify-core·claude-api: 자동 분류를 Claude API 로 직접 (0.8.6) · prep-fetch: 청구 준비의 증빙 찾아오기 (Help 서버 → site-fetch/)
   'lib/mail-drop.js',   // 첨부 끌어 놓기: Gmail·Outlook 메일 첨부 · Teams 파일·그림 · OneDrive 파일을 청구 준비 줄에 놓으면 원본을 받아 첨부로 (2026-10-28)
   'lib/plan.js', 'lib/plan-sync.js',   // 공유 (Plus) 의 예상 비용 몫: plan.js 는 저장소 키·월간 구독 계산용, plan-sync.js 는 병합 규칙(merge)
   'lib/research.js', 'lib/research-sync.js',   // 연구개발계획서(연구내용) 참조 · 공유 (Plus) 의 연구내용 병합 규칙(merge)
@@ -1648,9 +1648,141 @@ async function helpAutoStart(why) {
   try { return await helpAutoP; } finally { helpAutoP = null; }
 }
 
+/* 과제별 위임전결(설정 › 과제 선택, 2026-12-02): 내 R&D ERP 결재선관리의 저장 결재선 목록 — 결재정보 팝업과 같은 appr0043_05 {USEFAC_SEQ_NO, USER_ID} → REC[{KEY, DAT}],
+ * 결재선마다 appr0043_04 의 결재자 이름(합의·공람은 꼬리표). 최근결재선(KEY 0)은 신청 때마다 덮어써지므로 뺀다. 과제 목록의 과제마다 과제책임자 이름·직책(leads — r004 + rappr_0005_01_r0002 DUTY_NM).
+ * → { ok, ts, lines:[{ key, name, who }], leads:{ [과제번호]: { id, name, duty } } } — storage.local.apprLineList 에도 */
+async function apprLineList() {
+  const s = await KRX_SETTINGS.load();
+  const ru = (await chrome.storage.local.get('rndUser')).rndUser || {};
+  const userId = String(ru.userId || s.myEmpNo || '').trim();
+  if (!userId) return { ok: false, error: 'R&D ERP 사용자 ID 를 아직 모릅니다 — R&D ERP 를 한 번 연 뒤 다시 누르세요' };
+  const usefac = String((s.adv && s.adv.usefacSeqNo) || '10');
+  const ROLE = { 3: '합의', 4: '공람', 5: '접수', 6: '감사' };
+  try {
+    const d = await KRX_API.call('appr0043_05', { USEFAC_SEQ_NO: usefac, USER_ID: userId });
+    const opts = (Array.isArray(d && d.REC) ? d.REC : []).map((r) => ({ key: String(r.KEY == null ? '' : r.KEY).trim(), name: String(r.DAT || '').trim() })).filter((o) => o.key && o.key !== '0' && o.name);
+    const lines = [];
+    for (const o of opts) {
+      let who = '';
+      try {
+        const r = await KRX_API.call('appr0043_04', { USEFAC_SEQ_NO: usefac, USER_ID: userId, APPRLINE_SEQ_NO: o.key });
+        who = (Array.isArray(r && r.REC) ? r.REC : []).map((x) => {
+          const nm = String(String(x.DEPT_USER_GB || '') === '1' ? x.DEPT_NM || '' : x.USER_NM || '').trim();
+          const role = ROLE[String(x.APPRLINE_USER_GB || '').trim()];
+          return nm ? nm + (role ? `(${role})` : '') : '';
+        }).filter(Boolean).join(' → ');
+      } catch (e) { /* 결재자 이름은 못 받아도 결재선 이름은 고를 수 있게 */ }
+      lines.push({ key: o.key, name: o.name, who });
+    }
+    // 과제별 과제책임자 이름·직책 — 설정 페이지 위임전결 칸의 기본 차례(소장·원장이면 팀장 → 과제책임자)와 미리 보기
+    const leads = {};
+    const pl = (await chrome.storage.local.get('projectList')).projectList;
+    for (const p of ((pl && pl.projects) || [])) {
+      try {
+        const lead = KRX_APPR_LINE.leadOf(await KRX_API.call('rcomm_0043_01_r004', { USEFAC_SEQ_NO: usefac, PRJ_NO: p.prjNo }), []);
+        if (!lead) continue;
+        const u = await KRX_API.call('rappr_0005_01_r0002', { USER_NM: lead.name, USER_ID: '', DEPT_NM: '' });
+        const w = KRX_APPR_LINE.leadWith(lead, Array.isArray(u && u.REC) ? u.REC : []);
+        leads[p.prjNo] = { id: w.id, name: w.name, duty: w.duty || '' };
+      } catch (e) { /* 그 과제만 기본 차례로 */ }
+    }
+    const out = { ts: Date.now(), lines, leads };
+    await chrome.storage.local.set({ apprLineList: out });
+    return Object.assign({ ok: true }, out);
+  } catch (e) {
+    const x = KRX_API.describe(e);
+    return { ok: false, error: x.kind === 'login' ? 'R&D ERP 로그인이 필요합니다 — eClass 의 R&D ERP 메뉴로 로그인한 뒤 다시 누르세요' : x.message };
+  }
+}
+
+/* 약칭 결재선 자동 생성 (2026-12-02 사용자 "결재선 자동 생성하도록 해줘" · "결재선 이름과 약칭이 동일하면 그 결재선으로 결재하면 될듯 ..기존에 저장된게 있을 수 있으니깐" · "앞뒤로 결재선 추가하도록 해줘"):
+ * 과제(msg.prjNos, 없으면 과제 목록 전부)마다 결재선 이름 = 약칭으로 짝짓고, 바탕 결재선을 과제의 결재 차례(apprRules[과제].order — 과제책임자 · 팀장 · 더한 사람, lib/appr-line.js compose)로 짠 줄을 약칭 이름으로 R&D ERP 결재선관리에 등록한다 —
+ * 새로는 결재선 편집 팝업(appr0043_14.act)의 "결재선 신규 등록" 과 같은 appr0043_08 {USEFAC_SEQ_NO, USER_ID, APPRLINE_NM, APPRLINE_SEQ_NO, GW_PAYSAVE_REC[행]},
+ * 확장이 만든 약칭 결재선(storage.local.apprLinesMade { [이름 키]: { at, prjNo } })은 내용이 달라졌으면 "결재선 수정" 과 같은 appr0043_32 {…, APPRLINE_SEQ_NO: 그 결재선, REC[행]} 로 고친다.
+ * 사용자가 직접 만든 같은 이름의 결재선은 건드리지 않는다(exists). 과제책임자 부서·직위는 그 팝업의 사용자 검색 rappr_0005_01_r0002 {USER_NM}. msg.dry 면 할 일만 돌려준다(설정 페이지 확인 창).
+ * → { ok, made, results:[{ prjNo, alias, state: 'made' | 'updated' | 'plan' | 'planUpdate' | 'same' | 'exists' | 'noAlias' | 'error', base, who, error }] } */
+let apprMakeP = null;
+async function apprLineMake(msg) {
+  if (apprMakeP) await apprMakeP.catch(() => {});   // 신청 두 건이 같은 결재선을 두 번 만들지 않게 차례로
+  const run = (async () => {
+    const AL = self.KRX_APPR_LINE;
+    const s = await KRX_SETTINGS.load();
+    const l = await chrome.storage.local.get(['rndUser', 'projectAliases', 'projectList', 'apprLinesMade']);
+    const ru = l.rndUser || {};
+    const userId = String(ru.userId || s.myEmpNo || '').trim();
+    if (!userId) return { ok: false, error: 'R&D ERP 사용자 ID 를 아직 모릅니다 — R&D ERP 를 한 번 연 뒤 다시 하세요' };
+    const me = { id: userId, name: String(ru.userNm || s.myName || '').trim() };
+    const usefac = String((s.adv && s.adv.usefacSeqNo) || '10');
+    const aliases = (l.projectAliases && typeof l.projectAliases === 'object') ? l.projectAliases : {};
+    const mine = Object.assign({}, (l.apprLinesMade && typeof l.apprLinesMade === 'object') ? l.apprLinesMade : {});
+    const only = Array.isArray(msg && msg.prjNos) && msg.prjNos.length ? new Set(msg.prjNos.map(String)) : null;
+    const prjNos = only ? Array.from(only) : ((l.projectList && l.projectList.projects) || []).map((p) => String(p.prjNo));
+    const recOf = (d) => (Array.isArray(d && d.REC) ? d.REC : []);
+    const rowsOf = async (key) => recOf(await KRX_API.call('appr0043_04', { USEFAC_SEQ_NO: usefac, USER_ID: userId, APPRLINE_SEQ_NO: key }));
+    const ROLE = { 3: '합의', 4: '공람', 5: '접수', 6: '감사' };
+    try {
+      const opts = recOf(await KRX_API.call('appr0043_05', { USEFAC_SEQ_NO: usefac, USER_ID: userId })).map((r) => ({ key: String(r.KEY == null ? '' : r.KEY).trim(), name: String(r.DAT || '').trim() }));
+      const aliasNames = Object.values(aliases).map(String);
+      const results = [];
+      let made = 0;
+      for (const prjNo of prjNos) {
+        const alias = String(aliases[prjNo] || '').trim();
+        const rule = (s.apprRules || {})[prjNo] || {};
+        const plan = AL.genPlan(opts, alias, rule, s.apprLineDefault, aliasNames, mine);
+        if (!plan.make) { results.push({ prjNo, alias, state: plan.error ? 'error' : plan.why, error: plan.error || '' }); continue; }
+        try {
+          const chk = AL.check(AL.toRec(await rowsOf(plan.base.key)));
+          if (!chk.ok) { results.push({ prjNo, alias, state: 'error', error: chk.error }); continue; }
+          if (!chk.rec.length) { results.push({ prjNo, alias, state: 'error', error: `바탕 결재선 "${plan.base.name}" 에 결재자가 없습니다` }); continue; }
+          let lead = AL.leadOf(await KRX_API.call('rcomm_0043_01_r004', { USEFAC_SEQ_NO: usefac, PRJ_NO: prjNo }), []);
+          if (lead) lead = AL.leadWith(lead, recOf(await KRX_API.call('rappr_0005_01_r0002', { USER_NM: lead.name, USER_ID: '', DEPT_NM: '' })));   // 부서·직위 코드 + 직책(소장·원장이면 기본 차례가 팀장 → 과제책임자)
+          const fin = AL.compose(chk.rec, me, lead, AL.orderOf(rule, lead && lead.duty, s.apprOrderDefault));
+          if (!fin.ok) { results.push({ prjNo, alias, state: 'error', error: fin.error }); continue; }
+          const chk2 = AL.check(fin.rec);
+          if (!chk2.ok) { results.push({ prjNo, alias, state: 'error', error: chk2.error }); continue; }
+          const rec = chk2.rec.map((r) => Object.assign({}, r, { REQD_YN: 'N' }));
+          const who = rec.map((r) => r.USER_NM + (r.APPRLINE_USER_GB === '2' ? '' : `(${ROLE[r.APPRLINE_USER_GB] || r.APPRLINE_USER_GB})`)).join(' → ');
+          const upd = plan.update;
+          if (upd && AL.sig(AL.toRec(await rowsOf(upd.key))) === AL.sig(rec)) { results.push({ prjNo, alias, state: 'same', base: plan.base.name, who }); continue; }
+          if (msg && msg.dry) { results.push({ prjNo, alias, state: upd ? 'planUpdate' : 'plan', base: plan.base.name, who }); continue; }
+          if (upd) await KRX_API.call('appr0043_32', { USEFAC_SEQ_NO: usefac, USER_ID: userId, APPRLINE_NM: upd.name, APPRLINE_SEQ_NO: upd.key, REC: rec });
+          else {
+            await KRX_API.call('appr0043_08', { USEFAC_SEQ_NO: usefac, USER_ID: userId, APPRLINE_NM: alias, APPRLINE_SEQ_NO: plan.base.key, GW_PAYSAVE_REC: rec });
+            opts.push({ key: '', name: alias });   // 같은 약칭의 다른 과제가 두 번 만들지 않게
+          }
+          mine[AL.nameKey(alias)] = { at: Date.now(), prjNo };
+          await chrome.storage.local.set({ apprLinesMade: mine });
+          made++;
+          results.push({ prjNo, alias, state: upd ? 'updated' : 'made', base: plan.base.name, who });
+        } catch (e) { const x = KRX_API.describe(e); results.push({ prjNo, alias, state: 'error', error: x.kind === 'login' ? 'R&D ERP 로그인이 필요합니다' : x.message }); }
+      }
+      if (made) await apprLineList().catch(() => {});   // 설정 페이지 목록(storage.local.apprLineList)도 새로
+      return { ok: true, made, results };
+    } catch (e) {
+      const x = KRX_API.describe(e);
+      return { ok: false, error: x.kind === 'login' ? 'R&D ERP 로그인이 필요합니다 — eClass 의 R&D ERP 메뉴로 로그인한 뒤 다시 하세요' : x.message };
+    }
+  })();
+  apprMakeP = run;
+  try { return await run; } finally { if (apprMakeP === run) apprMakeP = null; }
+}
+
+/* 설정 › 과제 선택의 앞·뒤 결재자 찾기 — 결재선 편집 팝업의 사용자 검색 rappr_0005_01_r0002 {USER_NM} → [{ id, name, dept, deptCd, pos, posCd }] */
+async function apprUserSearch(name) {
+  const q = String(name || '').replace(/\s/g, '');
+  if (!q) return { ok: true, list: [] };
+  try {
+    const d = await KRX_API.call('rappr_0005_01_r0002', { USER_NM: q, USER_ID: '', DEPT_NM: '' });
+    return { ok: true, list: (Array.isArray(d && d.REC) ? d.REC : []).map(KRX_APPR_LINE.personOf).filter((p) => p.id && p.name) };
+  } catch (e) { const x = KRX_API.describe(e); return { ok: false, error: x.kind === 'login' ? 'R&D ERP 로그인이 필요합니다' : x.message }; }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     switch (msg && msg.type) {
+      case 'apprLines': return await apprLineList();   // 설정 › 과제 선택의 위임전결(결재선) 칸: 내 R&D ERP 저장 결재선 목록 (2026-12-02)
+      case 'apprUserSearch': return await apprUserSearch(msg.name);   // 설정 › 과제 선택의 앞·뒤 결재자 찾기 (2026-12-02)
+      case 'apprLineMake': return await apprLineMake(msg);   // 약칭 결재선 자동 생성: 설정 [약칭 결재선 만들기](dry 로 먼저 보이고) · 결의서 신청에서 약칭 결재선이 없을 때(content/rnd-claim.js) (2026-12-02)
       case 'getData': return await refresh(!!msg.force, { full: !!msg.full });   // full: 참여인력 캐시도 건너뜀 (↻)
       case 'planSync': return await shareSync(String(msg.reason || 'manual'), { prjNo: msg.prjNo ? String(msg.prjNo) : '' });   // 공유 (Plus): 과제별 공유 파일과 맞춤 (구름/저장 아이콘 manual+prjNo · 패널 열 때 load · 설정/팝업 지금 동기화 manual). 이름은 옛 planSync 그대로 — 패널·설정이 보냄
       case 'planSyncQueue': queueShareSync(String(msg.reason || 'edit')); return { ok: true };   // 항목 편집 뒤 4초 모아서
