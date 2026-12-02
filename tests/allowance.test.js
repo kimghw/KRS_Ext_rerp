@@ -139,6 +139,25 @@ test('카드 — 계획이 없으면 일반 정보와 안내만; section(only:al
   const sec = U.section({ projects: [P] }, {}, st, '<span class="krext-page-title">연구수당 계산</span>', { only: 'allow' });
   assert.ok(sec.includes('krext-page-title">연구수당 계산') && sec.includes('data-act="st-year" data-year="1"') && sec.includes('data-alkey="2026-0063-01@1"') && sec.includes('data-act="st-agent"') && sec.includes('연구수당 도우미(채팅) 열기') && !sec.includes('data-card="staff"') && sec.includes('별지 1·2 를 그대로 셈합니다'));
 });
+test('카드 — 계획이 없어도 rERP 등록 지급계획(이 기간)을 조회해 두었으면 그 참여율로 셈한다(사람 id erp:이름키 · staff.erpOnly · 안내 한 줄 · 별지와 DOCX 켜짐); 조회 전에는 전처럼 안내만', () => {
+  const REC = [
+    { EMP_NM: '문창재', ROLE_NM: '참여연구원', PAY_LIMT_AMT: '5823000', PAY_AMT: '1165000', PART_RT: '20.01', PLAN_YM_FROM: '202604', PLAN_YM_TO: '202611', NCNT: '8', REQ_CNT: '9', SEQ_NO: '2' },
+    { EMP_NM: '문창재', ROLE_NM: '참여연구원', PAY_LIMT_AMT: '5823000', PAY_AMT: '1159000', PART_RT: '19.91', PLAN_YM_FROM: '202612', PLAN_YM_TO: '202612', NCNT: '1', REQ_CNT: '9', SEQ_NO: '2' },
+    { EMP_NM: '김거화', ROLE_NM: '과제책임자', PAY_LIMT_AMT: '8480000', PAY_AMT: '2328000', PART_RT: '27.46', PLAN_YM_FROM: '202604', PLAN_YM_TO: '202611', NCNT: '8', REQ_CNT: '9', SEQ_NO: '1' },
+    { EMP_NM: '김거화', ROLE_NM: '과제책임자', PAY_LIMT_AMT: '8480000', PAY_AMT: '2322000', PART_RT: '27.39', PLAN_YM_FROM: '202612', PLAN_YM_TO: '202612', NCNT: '1', REQ_CNT: '9', SEQ_NO: '1' },
+  ];
+  const st = mk({ staffPlans: {}, staffRows: { [P.prjNo]: { at: 1, rows: S.rowsOfErp(REC), others: {} } } });
+  const br = U.budgetRows(P, null, 1, st);
+  const c = A.ctxOf(P, null, 1, br, st, { me: '김거화', hr: null });
+  assert.ok(c.staff && c.staff.erpOnly === true && c.erpOnly === true && c.staff.basis === 'rerp', 'rERP 등록 지급계획으로 대체');
+  assert.deepStrictEqual(c.res.people.map((x) => [x.id, x.name, x.target, x.rate > 0]).sort((a, b) => a[0].localeCompare(b[0])), [['erp:김거화', '김거화', true, true], ['erp:문창재', '문창재', true, true]], '이름키 id · 지급 대상 둘');
+  assert.strictEqual(c.res.n, 2);
+  const html = A.card(P, null, 1, br, st, { me: '김거화', hr: null });
+  assert.ok(html.includes('2명 · 집행 가능액 5,000천원') && html.includes('1차년도 참여연구원 계획이 아직 없어 rERP 등록 지급계획의 참여율로 셈합니다') && html.includes('krext-al-t1') && !html.includes('disabled>DOCX 내려받기') && !html.includes('참여연구원 계획이 아직 없습니다 — <b>참여연구원 변경</b>') && html.includes('data-alp="dept" data-i="erp:김거화"'), '안내 한 줄 · 별지 1 · DOCX 단추 켜짐 · 칸의 id 는 erp:이름키');
+  const st0 = mk({ staffPlans: {} });
+  const none = A.card(P, null, 1, U.budgetRows(P, null, 1, st0), st0, {});
+  assert.ok(none.includes('0명 · 집행 가능액 5,000천원') && none.includes('1차년도 참여연구원 계획이 아직 없습니다') && none.includes('disabled>DOCX 내려받기') && !none.includes('krext-al-t1') && !none.includes('krext-al-erponly'), '계획도 rERP 조회도 없으면 전처럼 안내만');
+});
 test('복사 글과 Word 문서 모형 — 별지 1 표(항목 줄 · 계)와 별지 2 표, docx 로 만들어짐', () => {
   const st = mk({ allowCalc: { [S.planKey(P.prjNo, 1)]: { people: { k: { dept: '연구본부', grade: 'P2', items: [{ name: '연구총괄 및 관리', level: '가', count: 1, weight: 1 }, { name: '논문(SCI(E))', level: '가', count: 1, weight: 0.8 }], etc: 100 }, m: { grade: 'P1', etc: 75 } }, at: 1 } } });
   const c = A.ctxOf(P, plan, 1, U.budgetRows(P, plan, 1, st), st, {});
@@ -712,21 +731,6 @@ test('설명 문단 대신 ⓘ 툴팁 — 2·3 절 제목·필수/선택 항목�
   assert.ok(html.includes('2. 등급 배정·지급 내역 <small>별지 2 · 연구수당 지급 내역서</small><span class="krext-al-info" tabindex="0" role="note" aria-label="별지 1 주석 5) 평가등급은') && html.includes('이름을 누르면 골라져 여럿을 한꺼번에 끌 수 있습니다') && !html.includes('krext-al-boardhead') && !html.includes('<p class="krext-al-caption">등급을 선택하거나') && !html.includes('<p class="krext-al-caption">연구원별') && !html.includes('<h4>선택 항목</h4><p>') && !html.includes('krext-al-group-empty'), '안내 문단 없음');
   const st2 = mk({ allowCalc: { [key]: { adjust: { S: 1 }, people: {}, at: 1 } }, allowUi: { [key]: { settings: true } } });
   assert.ok(A.card(P, plan, 1, U.budgetRows(P, plan, 1, st2), st2, {}).includes('data-al-disclosure="settings" open><summary>'), '펼친 상태는 ui.settings');
-});
-
-test('카드 — 계획이 없어도 rERP 등록 지급계획(이 기간)이 있으면 그 참여율로 셈한다(id 는 erp:이름, 카드에 안내 한 줄) — 2026-10-23 "참여연구원이 보이질 않아"', () => {
-  const REC = [
-    { EMP_NM: '문창재', ROLE_NM: '참여연구원', PAY_LIMT_AMT: '5823000', PAY_AMT: '1165000', PART_RT: '20.01', PLAN_YM_FROM: '202604', PLAN_YM_TO: '202611', NCNT: '8', REQ_CNT: '9', SEQ_NO: '2' },
-    { EMP_NM: '문창재', ROLE_NM: '참여연구원', PAY_LIMT_AMT: '5823000', PAY_AMT: '1159000', PART_RT: '19.91', PLAN_YM_FROM: '202612', PLAN_YM_TO: '202612', NCNT: '1', REQ_CNT: '9', SEQ_NO: '2' },
-    { EMP_NM: '김거화', ROLE_NM: '과제책임자', PAY_LIMT_AMT: '8480000', PAY_AMT: '2328000', PART_RT: '27.46', PLAN_YM_FROM: '202604', PLAN_YM_TO: '202611', NCNT: '8', REQ_CNT: '9', SEQ_NO: '1' },
-  ];
-  const st = mk({ staffPlans: {}, staffRows: { [P.prjNo]: { at: 1, rows: S.rowsOfErp(REC), others: {} } } });
-  const br = U.budgetRows(P, null, 1, st);
-  const c = A.ctxOf(P, null, 1, br, st, {});
-  assert.ok(c.staff && c.staff.erpOnly && c.res.n === 2 && c.staff.people.every((q) => q.id === `erp:${S.nameKeyOf(q.name)}`), 'rERP 등록 두 사람 — 이름 기준 id');
-  const html = A.card(P, null, 1, br, st, {});
-  assert.ok(html.includes('2명 · 집행 가능액') && html.includes('rERP 등록 지급계획</b>(이 기간)의 참여율로 셈합니다') && html.includes('krext-al-t1') && !html.includes('disabled>DOCX 내려받기'), '카드: 안내 한 줄 · 별지 1 · DOCX 켜짐');
-  assert.ok(!A.card(P, null, 1, br, mk({ staffPlans: {} }), {}).includes('krext-al-t1'), 'rERP 조회 전이면 전처럼 계획 없음 안내만');
 });
 
 console.log(`\n${n} passed, ${failed} failed`);
