@@ -13,21 +13,22 @@ let n = 0, failed = 0;
 const queue = [];
 const test = (name, fn) => queue.push([name, fn]);
 
-test('서버 상태를 아직 모르거나(llm 없음) 연결돼 있으면 B 가 없다', () => {
+test('서버 상태를 아직 모르면(llm 없음) B 가 없고, 연결돼 있어도 B 가 있다(켜진 색 · 누르면 다시 띄우기 — 2026-11-27)', () => {
   assert.strictEqual(R.llmSetupBtn({ llm: null }, {}), '');
   assert.strictEqual(R.llmSetupBtn({}, {}), '');
-  assert.strictEqual(R.llmSetupBtn({ llm: { ok: true, url: 'http://127.0.0.1:8106' } }, {}), '');
+  const on = R.llmSetupBtn({ llm: { ok: true, url: 'http://127.0.0.1:8106' } }, {});
+  assert.ok(on.includes('krext-btn-ai krext-on') && on.includes('data-act="help-start"') && /다시 띄웁니다/.test(on));
 });
 
-test('서버가 연결돼 있지 않으면 B 하나만 — 누르면 연결 지침 복사(data-act="llm-prompt"), 따로 글자 단추나 설정 열기는 없다', () => {
+test('서버가 연결돼 있지 않으면 B 하나만 — 누르면 서버 띄우기(data-act="help-start"), 새 PC 는 설정 프롬프트·setup.cmd 길을 풍선 말에', () => {
   const h = R.llmSetupBtn({ llm: { ok: false, url: 'http://127.0.0.1:8106', error: '연결 실패' } }, {});
-  assert.ok(h.includes('data-act="llm-prompt"'), 'B 가 복사 동작이 아님');
+  assert.ok(h.includes('data-act="help-start"'), 'B 가 띄우기 동작이 아님');
   assert.ok(!h.includes('data-act="llm-setup"'), '설정 열기 동작이 남아 있음');
   assert.ok(!h.includes('krext-btn-txt'), '글자 단추가 남아 있음');
   assert.strictEqual((h.match(/<button/g) || []).length, 1, '단추는 B 하나');
   assert.ok(/class="krext-btn krext-btn-ai"/.test(h), 'B class');
   assert.ok(h.endsWith('>B</button>'), '글자 B');
-  assert.ok(h.includes('연결 지침') && h.includes('복사'), '풍선 말에 복사 안내');
+  assert.ok(h.includes('창 없이 띄웁니다') && h.includes('설정 프롬프트'), '풍선 말에 띄우기·새 PC 안내');
   assert.ok(h.includes('setup.cmd'), '풍선 말에 setup.cmd 길');
   assert.ok(!h.includes('krext-btn-ai krext-on'), '서버도 API 도 없으면 흐림');
 });

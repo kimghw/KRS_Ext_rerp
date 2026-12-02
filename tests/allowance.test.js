@@ -311,7 +311,7 @@ test('잔여 한도 — 여유·초과, 초과면 낮춰도 한도를 채우는 
   const st = mk(), br = U.budgetRows(P, plan, 1, st);
   const html = A.card(P, plan, 1, br, st, { me: '김거화', hr: { grade: 'P2', remain: 1800000 } });
   const cells = (h) => (h.match(/<td class="krext-num krext-al-cap">[^]*?<\/td>/g) || []).join('\n');
-  assert.ok(html.includes('>잔여 한도(원)</th>') && html.includes('1,800,000<small>HR</small></span><small class="krext-al-capover" title="지급액 − 한도 — 초과분은 예산변경·계속비 편성 또는 반납(제6조④)">초과 1,200,000</small><span class="krext-al-capflag" title="A 등급으로 낮춰도(1인 기준 2,000,000원) 한도를 채울 수 있어 초과분을 다른 사람에게 돌릴 수 있습니다 — 평가등급 칸이나 아래 등급 칸에서 옮기세요">↓ A 가능</span></td>'), cells(html));
+  assert.ok(html.includes('>잔여 한도(원)<button type="button" class="krext-plus-btn krext-pay-raise-btn" data-act="pay-raise" aria-pressed="false"') && html.includes('1,800,000<small>HR</small></span><small class="krext-al-capover" title="지급액 − 한도 — 초과분은 예산변경·계속비 편성 또는 반납(제6조④)">초과 1,200,000</small><span class="krext-al-capflag" title="A 등급으로 낮춰도(1인 기준 2,000,000원) 한도를 채울 수 있어 초과분을 다른 사람에게 돌릴 수 있습니다 — 평가등급 칸이나 아래 등급 칸에서 옮기세요">↓ A 가능</span></td>'), cells(html));
   assert.ok(html.includes('1,500,000<small>응답</small></span><small class="krext-al-capover" title="지급액 − 한도 — 초과분은 예산변경·계속비 편성 또는 반납(제6조④)">초과 500,000</small></td>') && html.includes('>초과 합 1,700,000</small></td>'), cells(html));
   assert.ok(html.includes('>김거화<b class="krext-al-chipdown" title="A 등급으로 낮춰도(1인 기준 2,000,000원) 한도를 채웁니다 — 초과 1,200,000원">↓A</b><small>') && html.includes('>문창재<b class="krext-al-chipover" title="한도 초과 500,000원 — 한 등급만 낮춰도 한도에 못 미칩니다">!</b><small>') && /data-i="k" aria-pressed="false" title="김거화 — 합산기여도 [\d.]+ · 한도 초과 1,200,000원 \(↓ A 가능\)"/.test(html), '등급 칸 칩 — ↓A(낮출 수 있음) · !(초과만)');
   const roomy = A.card(P, plan, 1, br, st, { me: '김거화', hr: { grade: 'P2', remain: 3500000 } });
@@ -731,6 +731,29 @@ test('설명 문단 대신 ⓘ 툴팁 — 2·3 절 제목·필수/선택 항목�
   assert.ok(html.includes('2. 등급 배정·지급 내역 <small>별지 2 · 연구수당 지급 내역서</small><span class="krext-al-info" tabindex="0" role="note" aria-label="별지 1 주석 5) 평가등급은') && html.includes('이름을 누르면 골라져 여럿을 한꺼번에 끌 수 있습니다') && !html.includes('krext-al-boardhead') && !html.includes('<p class="krext-al-caption">등급을 선택하거나') && !html.includes('<p class="krext-al-caption">연구원별') && !html.includes('<h4>선택 항목</h4><p>') && !html.includes('krext-al-group-empty'), '안내 문단 없음');
   const st2 = mk({ allowCalc: { [key]: { adjust: { S: 1 }, people: {}, at: 1 } }, allowUi: { [key]: { settings: true } } });
   assert.ok(A.card(P, plan, 1, U.budgetRows(P, plan, 1, st2), st2, {}).includes('data-al-disclosure="settings" open><summary>'), '펼친 상태는 ui.settings');
+});
+test('임금 인상 가정(2026-11-06 "정률과 정액을 넣어서 연구수당 잔여 금액을 계산") — hr.raised 가 있으면 내 잔여 한도는 인상 뒤 값·출처 HR·인상(응답은 그대로), 잔여 한도 머리에 ↑% 단추, 켜져 있으면 표 위 정률·정액 줄과 알림', () => {
+  const st = mk();
+  const br = U.budgetRows(P, plan, 1, st);
+  const raised = { rate: 8, fixed: 80000, label: '정률 8% + 정액 80,000원', base: 3590000, annual: 43080000, cap: 8616000, delta: 816000, remain: 8016000, remainAfter: 3316000 };
+  const hr = { grade: 'P2', remain: 3316000, raised, raise: { on: true, rate: 8, fixed: 80000 } };
+  const c = A.ctxOf(P, plan, 1, br, st, { me: '김거화', hr });
+  const k = byId(c.res, 'k'), m = byId(c.res, 'm');
+  assert.deepStrictEqual([k.cap, k.capSrc, m.cap, m.capSrc], [3316000, 'HR·인상', 1500000, '응답'], '내 것만 인상 뒤 값, 응답은 그대로');
+  assert.ok(A.checks(c.res).some((x) => x.level === 'info' && x.text.startsWith('내 남은 연구수당(HR·인상)은 임금 인상 가정')), '임시 값 알림');
+  const html = A.card(P, plan, 1, br, st, { me: '김거화', hr });
+  assert.ok(html.includes('잔여 한도(원)<button type="button" class="krext-plus-btn krext-pay-raise-btn krext-on" data-act="pay-raise" aria-pressed="true"'), '머리의 ↑% (켜짐)');
+  assert.ok(html.includes('class="krext-al-raise"') && html.includes('data-pay="raiseRate" value="8"') && html.includes('data-pay="raiseFixed" value="80,000"') && html.includes('→ 내 남은 연구수당 <b>3,316,000</b>원') && html.includes('(한도 +816,000원 · 임시)'), '표 위 정률·정액 줄');
+  assert.ok(html.includes('<small>HR·인상</small>') && html.includes('임금 인상 가정(정률 8% + 정액 80,000원)을 넣은 임시 값 — 한도 +816,000원'), '잔여 한도 칸의 출처·툴팁');
+  assert.ok(html.includes('내 남은 연구수당(HR·인상)은 임금 인상 가정'), '카드 알림 줄');
+  const off = A.card(P, plan, 1, br, st, { me: '김거화', hr: { grade: 'P2', remain: 2500000, raised: null, raise: { on: false, rate: 8, fixed: 80000 } } });
+  assert.ok(off.includes('data-act="pay-raise" aria-pressed="false"') && !off.includes('class="krext-al-raise"') && off.includes('<small>HR</small>') && !off.includes('HR·인상'), '꺼져 있으면 단추만, 출처 HR');
+  const none = A.card(P, plan, 1, br, st, { me: '김거화', hr: { grade: 'P2', remain: 2500000 } });
+  assert.ok(none.includes('data-act="pay-raise" aria-pressed="false"') && !none.includes('class="krext-al-raise"'), 'raise 를 모르면(이전 모양) 꺼진 단추');
+  const on2 = A.card(P, plan, 1, br, st, { me: '김거화', hr: { grade: 'P2', remain: null, raised: null, raise: { on: true, rate: 8, fixed: 80000 } } });
+  assert.ok(on2.includes('class="krext-al-raise"') && on2.includes('내 HR 급여(월 기본연봉·직급)를 알아야 셈합니다') && !on2.includes('HR·인상'), 'HR 을 모르면 안내만');
+  const neg = A.card(P, plan, 1, br, st, { me: '김거화', hr: { grade: 'P2', remain: -100000, raised: Object.assign({}, raised, { remainAfter: -100000 }), raise: { on: true, rate: 8, fixed: 80000 } } });
+  assert.ok(neg.includes('→ 내 남은 연구수당 <b class="krext-red">-100,000</b>원'), '한도 초과면 빨강');
 });
 
 console.log(`\n${n} passed, ${failed} failed`);

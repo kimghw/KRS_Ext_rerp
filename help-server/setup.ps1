@@ -27,5 +27,12 @@ Write-Host ('    claude ' + (& $claude --version))
 Write-Host '[2/3] 저장소 최신화 — git pull --ff-only'
 git pull --ff-only
 
-Write-Host '[3/3] Help 서버 실행 — 이 창을 닫으면 멈춥니다. 로그인이 안 돼 있으면 다른 터미널에서 claude 를 실행해 /login'
+# 브릿지 실행기(native/install.ps1 — 패널 제목 줄 [서버 실행] 아이콘이 서버를 창 없이 띄우는 길) 등록. 확장 ID 는 help-server/.state.json(서버가 한 번 요청을 받은 뒤)에서 — 없으면 건너뜀 (2026-11-27)
+$native = Join-Path (Get-Location) 'native\install.ps1'
+if (Test-Path $native) {
+  Write-Host '     브릿지 실행기 등록 (패널의 [서버 실행] 아이콘용)'
+  try { & $native } catch { Write-Host "     건너뜀 — $($_.Exception.Message)" }
+}
+
+Write-Host '[3/3] Help 서버 실행 — 이 창을 닫으면 멈춥니다(창 없이 돌리려면 창을 닫고 패널 제목 줄의 [서버 실행] 아이콘). 로그인이 안 돼 있으면 다른 터미널에서 claude 를 실행해 /login'
 node help-server/server.js

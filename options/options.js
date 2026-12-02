@@ -233,6 +233,11 @@
     cacheData = (await chrome.storage.local.get('cache')).cache || null;
     renderBgtItems();
   }
+  // 예상 비용의 인건비·간접비 잔액 모두 사용 — 바꾸면 바로 저장 (비목 선택처럼, 2026-12-02)
+  $('planAutoFull').addEventListener('change', async () => {
+    try { const cur = await S.load(); cur.planAutoFull = $('planAutoFull').checked; await S.save(cur); setStatus('planAutoStatus', '적용했습니다. 패널은 자동으로 다시 조회됩니다.'); }
+    catch (e) { setStatus('planAutoStatus', '적용 실패: ' + String((e && e.message) || e), true); }
+  });
   const setAllBgt = (on) => { for (const it of collectBgtItems()) bgtInclude[it.name] = on; renderBgtItems(); onBgtChanged(); };
   $('btnBgtAll').addEventListener('click', () => setAllBgt(true));
   $('btnBgtNone').addEventListener('click', () => setAllBgt(false));
@@ -407,6 +412,8 @@
     togglePanelModeBox();
     document.querySelector(`input[name=panelMode][value="${s.panelMode === 'float' ? 'float' : 'inline'}"]`).checked = true;
     $('actionPopup').checked = !!s.actionPopup;
+    $('teamsNotes').checked = s.teamsNotes !== false;
+    $('gitAutoReload').checked = s.gitAutoReload !== false;
     $('onlyMyProjects').checked = !!s.onlyMyProjects;
     $('myEmpNo').value = s.myEmpNo || '';
     $('myName').value = s.myName || '';
@@ -458,6 +465,7 @@
     const hp = Object.assign({}, S.DEFAULTS.help, s.help || {});   // Help Chat (로컬 Help 서버)
     $('helpEnabled').checked = hp.enabled !== false;
     $('helpUrl').value = hp.url || '';
+    $('helpAutoStart').checked = hp.autoStart !== false;   // 서버가 없으면 자동 실행 (background.js helpAutoStart)
     $('teamsMcpUrl').value = ((s.teams || {}).mcpUrl) || S.DEFAULTS.teams.mcpUrl;   // 팀즈 MCP (lib/teams-mcp.js)
     $('teamsTemplate').value = (s.teams || {}).template || '';   // 팀즈 글 템플릿 — 비면 기본(placeholder 는 lib/collect.js TEMPLATE)
     if (typeof KRX_COLLECT !== 'undefined') $('teamsTemplate').placeholder = KRX_COLLECT.TEMPLATE;
@@ -465,6 +473,7 @@
     $('helpAutoPtcl').checked = hp.autoPtcl !== false;   // 비어 있는 청구내역을 Claude 가 씀 (연구내용 참조)
     $('helpPtclGuide').value = hp.ptclGuide || '';
     $('helpFetch').checked = hp.fetch !== false;   // 증빙 찾아오기 켜기 (LLM 설정 탭 — 가맹점 등록도 같은 탭)
+    $('helpSubAuto').checked = hp.subAuto !== false;   // 구독 자동 청구 (lib/sub-auto.js)
     const ha = Object.assign({}, S.DEFAULTS.help.api, hp.api || {});   // Claude API 사용 방식·모델 (키는 storage.local — loadApiKey)
     const useV = ['auto', 'always', 'off'].includes(ha.use) ? ha.use : 'auto';   // 연결 방식 카드(#llmWayCard)의 라디오
     document.querySelectorAll('input[name=apiUse]').forEach((r) => { r.checked = r.value === useV; });
@@ -477,6 +486,7 @@
     $('chMeetingPlace').value = ch.meetingPlace == null ? (S.DEFAULTS.claimHelper.meetingPlace || '') : ch.meetingPlace;
     $('chDragDrop').checked = ch.dragDrop !== false;
     $('chQuickPicks').value = (Array.isArray(ch.quickPicks) ? ch.quickPicks : []).join('\n');
+    $('chExpenseUses').value = (Array.isArray(ch.expenseUses) ? ch.expenseUses : []).join('\n');   // 지출 내용=청구종류 (2026-11-04)
     $('chAttachKinds').value = (Array.isArray(ch.attachKinds) ? ch.attachKinds : (S.DEFAULTS.claimHelper.attachKinds || [])).join('\n');
     toggleClaimBox();
     const h = Object.assign({}, S.DEFAULTS.hr, s.hr || {});
@@ -493,6 +503,7 @@
     updateRcmsSummary();
     bgtInclude =Object.assign({}, s.budgetItemInclude || {});
     bgtDefaultKeys = (s.budgetExcludeDefault || []).map(normNm).filter(Boolean);
+    $('planAutoFull').checked = s.planAutoFull !== false;   // 예상 비용: 인건비·간접비 잔액 모두 사용 (기본 켜짐)
     renderBgtItems();
     const u = s.unapproved || {};
     $('unapServiceId').value = u.serviceId || '';
@@ -536,6 +547,8 @@
       eclassPanel: $('eclassPanel').checked,
       panelMode: document.querySelector('input[name=panelMode]:checked').value,
       actionPopup: $('actionPopup').checked,
+      teamsNotes: $('teamsNotes').checked,
+      gitAutoReload: $('gitAutoReload').checked,
       accountRule: $('accountRule').checked,
       showShared: $('showShared').checked,
       cardOverrides,
@@ -543,13 +556,15 @@
       selectedCards: Array.from(selected),
       cardFilterList: F.parseList($('cardFilterList').value),
       cardNames: Object.assign({}, cardNames),
-      monthsBack: num('monthsBack', 6),
+      monthsBack: num('monthsBack', 3),
+      monthsRev: S.MONTHS_REV,   // 이 값은 지금 기본값 개정(3개월)까지 본 것 — 사용자가 고른 6 을 migrate 가 다시 3 으로 바꾸지 않게 (lib/settings.js MIG-12)
       monthsForward: num('monthsForward', 1),
       maxProjects: num('maxProjects', 30) || 30,
       refreshMinutes: num('refreshMinutes', 10) || 10,
       autoRefresh: $('autoRefresh').checked,
       hideZeroProjects: $('hideZeroProjects').checked,
       projectStatusKeyword: $('projectStatusKeyword').value.trim(),
+      planAutoFull: $('planAutoFull').checked,   // 예상 비용: 인건비·간접비는 남은 예산잔액 모두 사용 (lib/plan.js itemPlan)
       budgetItemInclude: Object.assign({}, bgtInclude),   // 비목 선택 구역에서 고른 포함/제외 (체크 변경 시 즉시 저장되기도 함)
       excludedProjects: Array.from(excluded),
       onlyMyProjects: $('onlyMyProjects').checked,
@@ -569,8 +584,8 @@
         shareWith: $('plusShareWith').checked ? 'participants' : 'none'             // 과제 폴더를 만들 때 참여연구원에게 자동 공유(편집)
       },
       teams: { mcpUrl: teamsBase(), template: $('teamsTemplate').value.trim().slice(0, 600) },   // 팀즈 MCP 주소(이 PC 만) · 팀즈 글 템플릿(자리표 — lib/collect.js)
-      help: { enabled: $('helpEnabled').checked, url: $('helpUrl').value.trim().replace(/\/+$/, '') || S.DEFAULTS.help.url, autoPick: $('helpAutoPick').checked,
-        autoPtcl: $('helpAutoPtcl').checked, ptclGuide: $('helpPtclGuide').value.trim().slice(0, 300), fetch: $('helpFetch').checked, fetchDocs: kindDocsNow(),
+      help: { enabled: $('helpEnabled').checked, url: $('helpUrl').value.trim().replace(/\/+$/, '') || S.DEFAULTS.help.url, autoStart: $('helpAutoStart').checked, autoPick: $('helpAutoPick').checked,
+        autoPtcl: $('helpAutoPtcl').checked, ptclGuide: $('helpPtclGuide').value.trim().slice(0, 300), fetch: $('helpFetch').checked, subAuto: $('helpSubAuto').checked, fetchDocs: kindDocsNow(),
         api: { use: apiUseVal(), model: $('apiModel').value || S.DEFAULTS.help.api.model } },
       claimHelper: {
         enabled: $('chEnabled').checked,
@@ -579,6 +594,8 @@
         meetingPlace: $('chMeetingPlace').value.trim(),
         dragDrop: $('chDragDrop').checked,
         quickPicks: $('chQuickPicks').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
+        expenseUses: $('chExpenseUses').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),   // 지출 내용=청구종류 (패널 청구 준비의 지출 내용 select · Claude 자동 분류의 용도)
+        picksRev: S.PICKS_REV,   // 이 목록은 지금 기본 목록 개정까지 본 것 — 사용자가 지운 새 기본 항목(예: 연구인력 지원비)을 migrate 가 다시 넣지 않게 (lib/settings.js)
         attachKinds: $('chAttachKinds').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
       },
       hr: {
@@ -922,6 +939,26 @@
     try { await navigator.clipboard.writeText(r.text); setStatus('fetchStatus', `fetch-site 스킬(${r.path || SITES.SKILL})을 복사했습니다 — 다른 저장소의 .claude/skills/fetch-site/SKILL.md 로 붙여 넣으면 거기서도 /fetch-site`); }
     catch (e) { setStatus('fetchStatus', `복사하지 못했습니다: ${e.message}`, true); }
   });
+  /* [깃에 공유] (2026-12-02 사용자 "깃에 개인정보 빼고 이것도 공유할 수 있게"): 저장된 목록으로 shared/fetch-sites.json 을 만들어(lib/fetch-sites.js gitText — 아이디·비밀번호·로그인해 둔 Chrome·
+   * 마지막 결과·개선점·고친 사람 이름은 뺌) Help 서버 POST /git/share-sites 가 그 파일만 커밋·푸시한다. 다른 PC 는 깃 받기 → 확장 다시 불러오기 때 저절로 합친다(background.js sitesGitMerge) */
+  $('btnFetchGit').addEventListener('click', async () => {
+    if (fetchDirty) { setStatus('fetchStatus', '고친 것을 먼저 저장하세요 — 저장된 목록을 올립니다', true); return; }
+    const sites = await SITES.load();
+    if (!sites.length) { setStatus('fetchStatus', '올릴 가맹점이 없습니다', true); return; }
+    if (!confirm(`자주 사용 가맹점 ${sites.length}곳(${sites.map((s) => s.label || s.match).join(', ')})을 저장소의 ${SITES.GIT_FILE} 로 커밋해 GitHub 에 올립니다.\n\n올리는 것: 이름 · 가맹점 글자 · 사이트 주소 · 종류 · 필요 서류 · 찾는 곳 메모 · 기억한 찾는 방법\n빼는 것: 아이디 · 비밀번호 · 로그인해 둔 Chrome · 마지막 결과 · 개선점 · 고친 사람 이름\n\n찾는 곳 메모·기억한 찾는 방법에 개인 정보가 없는지 확인하셨나요?`)) return;
+    const b = $('btnFetchGit'); b.disabled = true; setStatus('fetchStatus', 'GitHub 에 올리는 중…');
+    let r;
+    try {
+      const res = await fetch(helpBase() + '/git/share-sites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: SITES.gitText(sites) }) });
+      r = await res.json().catch(() => null);
+      if (res.status === 404 && (!r || !r.kind)) r = { ok: false, error: 'Help 서버가 이전 버전입니다 — 패널 제목 줄 B(또는 설정 › LLM 설정 › 서버 다시 띄우기)로 서버를 다시 띄운 뒤 다시 누르세요' };
+    } catch (e) { r = { ok: false, error: `Help 서버에 연결할 수 없습니다 (${helpBase()}) — 패널 제목 줄 B 로 서버를 띄우세요` }; }
+    b.disabled = false;
+    if (!r || !r.ok) return setStatus('fetchStatus', `깃 공유 실패: ${(r && r.error) || '응답 없음'}`, true);
+    if (r.same) return setStatus('fetchStatus', `깃 공유: ${SITES.GIT_FILE} 가 이미 같습니다 (${r.count}곳)`);
+    setStatus('fetchStatus', r.pushed ? `깃 공유: ${r.count}곳을 커밋 ${r.committed} 로 GitHub 에 올렸습니다 — 다른 PC 는 git 아이콘으로 받으면 목록에 합쳐집니다` : `깃 공유: 커밋 ${r.committed} — ${r.why || '올리지 못했습니다'}`, !r.pushed);
+  });
+  chrome.runtime.sendMessage({ type: 'sitesGitMerge' }).catch(() => {});   // 깃 공유 가맹점(shared/fetch-sites.json)을 목록에 합침 — 바뀌면 storage.onChanged 로 다시 그림
   /* 찾는 방법 익히기가 끝나 howto: 줄을 받음 → 그 가맹점의 기억한 찾는 방법 칸에 (저장은 사용자). 채워졌으면 true */
   function applyHowto(siteId, label, howto) {
     const s = fetchList.find((x) => siteId ? x.id === siteId : label && (x.label || x.match) === label);
@@ -1198,6 +1235,25 @@ ${lines.length ? lines.join('\n') : d.names.join(', ')}`)) { setStatus(statusId,
     const r = await probeLlm(true);
     if (r.ok) setStatus('helpProbeStatus', `연결됨: 모델 ${r.model} · 자동 분류 ${r.classify || '없음 (이전 버전 서버 — 다시 실행하세요)'} · 증빙 찾아오기 ${r.fetch || r.fetchNote || '없음 (이전 버전 서버 — 다시 실행하세요)'} · claude CLI ${r.cli || '(확인 안 됨)'}${r.busy ? ' · 요청 처리 중' : ''}`, !r.cli || !r.classify);
     else setStatus('helpProbeStatus', r.error || `연결할 수 없습니다 (${r.url})`, true);
+  });
+  /* [서버 다시 띄우기] (2026-11-27 사용자 "다시 띄우는 기능도 넣어"): 백그라운드 'helpStart' cmd restart → 브릿지 실행기(native/host.js restart)가 한가한 서버를 끄고 창 없이 다시 띄움.
+   * 작업 중(BUSY)이면 하지 않고, 실행기가 등록돼 있지 않으면(NOHOST) 등록 명령을 복사한다 */
+  $('btnHelpRestart').addEventListener('click', async () => {
+    const b = $('btnHelpRestart');
+    b.disabled = true;
+    setStatus('helpProbeStatus', 'Help 서버를 다시 띄우는 중… (최대 25초)');
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'helpStart', cmd: 'restart' }); } catch (e) { r = { ok: false, error: e.message }; }
+    b.disabled = false;
+    r = r || { ok: false, error: '응답 없음' };
+    if (r.ok) { setStatus('helpProbeStatus', r.restarted ? `다시 띄웠습니다 (PID ${r.pid || '?'}) — 서버 코드의 변경이 반영됐습니다` : `서버가 없어 새로 띄웠습니다 (PID ${r.pid || '?'})`); await probeLlm(true); return; }
+    if (r.code === 'NOHOST' && r.install) {
+      let copied = false;
+      try { await navigator.clipboard.writeText(r.install); copied = true; } catch (e) {}
+      setStatus('helpProbeStatus', `${r.error} — 처음 한 번 등록이 필요합니다${copied ? '(등록 명령을 클립보드에 복사했습니다 — PowerShell 에 붙여 넣어 실행)' : `: ${r.install}`}`, true);
+      return;
+    }
+    setStatus('helpProbeStatus', `다시 띄우지 못했습니다: ${r.error || r.code || '알 수 없는 오류'}`, true);
   });
   /* [Claude Code 설정 프롬프트 복사]: 서버를 못 붙인 PC 에서 저장소 폴더의 Claude Code 에 붙여 넣을 글 (lib/help-setup.js — 팝업 Help Chat 의 설정 프롬프트 복사와 같음) */
   $('btnLlmSetup').addEventListener('click', async () => {

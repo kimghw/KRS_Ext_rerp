@@ -130,4 +130,47 @@ async function gitPull({ git = runGit, loaded = [] } = {}) {
   );
 }
 
-module.exports = { ROOT, runGit, gitError, gitStatus, gitPull, classify, isExtensionFile, isServerFile };
+/**
+ * 저장소의 공유 파일 하나를 쓰고 그 파일만 커밋해 올린다 — 설정 › 자주 사용 가맹점의 [깃에 공유](POST /git/share-sites, 2026-12-02 사용자 "깃에 개인정보 빼고 이것도 공유할 수 있게").
+ * 커밋은 그 파일만(--only — 스테이징해 둔 다른 것은 넣지 않음). 올리기는 이 커밋 하나만 올라갈 때만 한다: 전부터 올리지 않은 커밋이 있으면(ahead) 커밋만 하고 알린다.
+ * 내용이 같으면 아무것도 하지 않는다(same). 올라간 곳보다 뒤져 있으면(behind) 먼저 받으라고 하고 쓰지 않는다.
+ * @param {{rel: string, text: string, message: string, git?: Function, root?: string}} o — root: 저장소 폴더(테스트)
+ * @returns {Promise<{ok: true, same?: boolean, committed?: string, pushed?: boolean, why?: string} | {ok: false, error: string}>}
+ */
+async function gitShareFile({ rel, text, message, git = runGit, root = ROOT } = {}) {
+  const fs = require('fs');
+  const p = String(rel || '').replace(/\\/g, '/');
+  if (!/^shared\/[\w.-]+\.json$/.test(p)) return { ok: false, error: `공유 파일 경로가 아닙니다: ${p}` };
+  const branch = await git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  if (branch.code !== 0) return { ok: false, error: `git 저장소가 아닙니다 — ${gitError(branch.err)}` };
+  const up = await git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
+  const hasUp = up.code === 0;
+  if (hasUp) await git(['fetch', '--quiet'], { timeoutMs: 20000 });
+  const count = hasUp ? await git(['rev-list', '--left-right', '--count', 'HEAD...@{u}']) : null;
+  const [ahead, behind] = count && count.code === 0 ? count.out.split(/\s+/).map(Number) : [0, 0];
+  if (behind > 0) return { ok: false, error: `GitHub 에 받지 않은 커밋이 ${behind}개 있습니다 — 패널 제목 줄의 git 아이콘으로 먼저 받은 뒤 다시 누르세요.` };
+  const abs = path.join(root, ...p.split('/'));
+  let old = null;
+  try { old = fs.readFileSync(abs, 'utf8'); } catch (e) {}
+  const body = String(text || '').replace(/\r\n/g, '\n');
+  if (old !== null && old.replace(/\r\n/g, '\n') === body) {
+    const st = await git(['status', '--porcelain', '--', p]);
+    if (!st.out) return { ok: true, same: true };
+  }
+  try { fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, body, 'utf8'); }
+  catch (e) { return { ok: false, error: `파일을 쓰지 못했습니다: ${e.message}` }; }
+  const add = await git(['add', '--', p]);
+  if (add.code !== 0) return { ok: false, error: gitError(add.err) };
+  const diff = await git(['diff', '--cached', '--quiet', '--', p]);
+  if (diff.code === 0) return { ok: true, same: true };
+  const c = await git(['commit', '--only', '--quiet', '-m', String(message || `공유 파일 갱신: ${p}`), '--', p]);
+  if (c.code !== 0) return { ok: false, error: `커밋하지 못했습니다 — ${gitError(c.err)}` };
+  const head = (await git(['rev-parse', '--short', 'HEAD'])).out;
+  if (!hasUp) return { ok: true, committed: head, pushed: false, why: '올라간 곳(upstream)이 없어 커밋만 했습니다' };
+  if (ahead > 0) return { ok: true, committed: head, pushed: false, why: `전부터 올리지 않은 커밋이 ${ahead}개 있어 커밋만 했습니다 — 확인한 뒤 직접 올리세요(git push)` };
+  const push = await git(['push', '--quiet'], { timeoutMs: 60000 });
+  if (push.code !== 0) return { ok: true, committed: head, pushed: false, why: `커밋은 했지만 올리지 못했습니다 — ${gitError(push.err)}` };
+  return { ok: true, committed: head, pushed: true };
+}
+
+module.exports = { ROOT, runGit, gitError, gitStatus, gitPull, gitShareFile, classify, isExtensionFile, isServerFile };
