@@ -408,7 +408,7 @@ const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
     if (req.method === 'GET' && u.pathname === '/health') {
       return send(res, 200, { ok: true, name: 'krx-help', pid: process.pid, version: manifestVersion(), repo: ROOT, model: MODEL, cli: cliVersion, busy: running ? running.job.id : '',   // pid: 브릿지 실행기의 [서버 다시 띄우기](native/host.js restart)가 끌 프로세스
-        session: !!(state.session && Date.now() - state.session.at < RESUME_MS), git: true, images: shots.MAX, classify: FAST_MODEL, classifyPtcl: true, staff: STAFF_MODEL, staffFiles: true, allow: STAFF_MODEL, minutes: FAST_MODEL,
+        session: !!(state.session && Date.now() - state.session.at < RESUME_MS), git: true, gitShare: true, images: shots.MAX, classify: FAST_MODEL, classifyPtcl: true, staff: STAFF_MODEL, staffFiles: true, allow: STAFF_MODEL, minutes: FAST_MODEL,
         fetch: siteFetch.available() ? '' : FETCH_MODEL, fetchNote: siteFetch.available(), fetchBusy: siteFetch.busy() });
     }
     if (u.pathname === '/fetch' || u.pathname.startsWith('/fetch/')) return fetchRoute(req, res, u);   // 증빙 찾아오기 (site-fetch/)
@@ -418,6 +418,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && u.pathname === '/git/pull') {   // 받기 (lib/gitsync.js pull): git pull --ff-only → { ok, from, to, pulled, files, fileCount, reload(확장 다시 불러오기 필요), server(서버 파일 바뀜), deps, restart('now'|'later'|'') } — 서버 파일이 바뀌었으면 응답 뒤 스스로 다시 뜬다
       await readBody(req);
       return send(res, 200, await gitRun(gitPullAndRestart));
+    }
+    if (req.method === 'POST' && u.pathname === '/git/share-sites') {   // 설정 › 자주 사용 가맹점 [깃에 공유] (2026-12-02): 받은 가맹점 파일을 다시 걸러(lib/fetch-sites.js gitText — 아이디·비밀번호·Chrome·이름 없음) shared/fetch-sites.json 에 쓰고 그 파일만 커밋·푸시 → { ok, same?, committed?, pushed?, why?, count }
+      const body = await readBody(req, 2 * 1024 * 1024);
+      const SITES = require('../lib/fetch-sites.js').KRX_SITES;
+      const doc = SITES.parseShared(typeof body.text === 'string' ? body.text : JSON.stringify(body.doc || null));
+      if (!doc) return send(res, 400, { ok: false, kind: 'bad', error: '가맹점 파일 모양이 아닙니다' });
+      const text = SITES.gitText(doc.sites);
+      const r = await gitRun(() => gitsync.gitShareFile({ rel: SITES.GIT_FILE, text, message: `자주 사용 가맹점 깃 공유 갱신 — ${doc.sites.length}곳 (설정 › 자주 사용 가맹점 › 깃에 공유: 아이디·비밀번호·로그인해 둔 Chrome 은 빼고 ${SITES.GIT_FILE})` }));
+      if (r.committed) { gitFetchedAt = 0; console.log(`[${new Date().toLocaleTimeString()}] 가맹점 깃 공유 ${doc.sites.length}곳 — 커밋 ${r.committed}${r.pushed ? ' · 올림' : ` · ${r.why || ''}`}`); }
+      return send(res, 200, Object.assign({ count: doc.sites.length }, r));
     }
     if (req.method === 'GET' && u.pathname === '/job') {
       const job = findJob(u.searchParams.get('id') || '');
