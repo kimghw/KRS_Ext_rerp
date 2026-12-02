@@ -45,6 +45,21 @@
       <span id="prjStatus" class="status"></span>
     </div>
     <div id="prjList" class="prj-list"></div>
+    <h3 class="sub">약칭 · 위임전결 (결의서 신청 결재선)</h3>
+    <p class="help">결의서 신청(기본결재선 "일반")은 과제마다 위 표 <b>위임전결</b> 칸의 차례로 올립니다(신청자 다음부터). 칩은 <b>과제책임자</b> · <b>팀장</b>(R&amp;D ERP 결재선관리의 결재선 — 아래 기본 결재선, 또는 약칭과 같은 이름의 결재선) · 더한 사람이고,
+      <b>끌어 놓거나 ◀ ▶</b> 로 차례를 바꾸며, 이름을 넣고 [추가]로 사람을 더하고 × 로 뺍니다. <b>결재라인 사용하기</b>는 다른 과제(또는 기본)의 차례·결재선을 그대로 가져옵니다.
+      신청자가 과제책임자 본인이면 책임자 단계는 빠지고, 이미 결재선에 있는 사람은 한 번만 들어갑니다. 칸 아래 글이 그 과제의 실제 결재 차례입니다.</p>
+    <p class="help"><b>기본 결재 차례</b>: 차례를 따로 정하지 않은 과제(새로 생긴 과제 포함)는 아래 기본 차례를 씁니다. 과제책임자의 직책이 <b>소장·원장</b>이면(R&amp;D ERP 결재선 편집의 사용자 직책) 그 과제는 과제책임자를 팀장 뒤로 둡니다.</p>
+    <div class="row appr-def-row"><label>기본 결재 차례</label><div id="apprDefaultOrder" class="appr-def"></div></div>
+    <p class="help"><b>약칭 결재선 자동 생성</b>: 결재선 이름 = 과제 약칭으로 과제와 짝짓습니다. 약칭과 같은 이름의 결재선이 없는 과제는 그 과제의 차례로 결재선관리에 <b>약칭 이름의 결재선</b>을 새로 만들어 쓰고, 확장이 만든 것은 차례를 바꾸면 고칩니다.
+      직접 만든 같은 이름의 결재선은 건드리지 않고 그대로 씁니다. 아래 단추로 지금 한꺼번에 만들 수도 있습니다(만들 줄을 먼저 보여 줌). 고른 결재선이 결재선관리에서 없어졌으면 다른 결재선으로 올리지 않고 멈춥니다.</p>
+    <div class="row">
+      <label>기본 결재선 <select id="apprDefault"></select></label>
+      <button type="button" id="btnApprLines" class="btn">결재선 불러오기</button>
+      <button type="button" id="btnApprMake" class="btn">약칭 결재선 만들기</button>
+      <span id="apprDefaultWho" class="muted"></span>
+    </div>
+    <label class="check"><input type="checkbox" id="apprLineAuto"> 결의서 신청 때 약칭 결재선이 없으면 자동으로 만들기</label>
   </section>
 
   <section class="card">
@@ -569,6 +584,7 @@
 
 <script src="../lib/format.js"></script>
 <script src="../lib/settings.js"></script>
+<script src="../lib/appr-line.js"></script><!-- 과제 선택 › 위임전결 칸의 결재 차례 미리 보기 -->
 <script src="../lib/research.js"></script>
 <script src="../lib/fetch-sites.js"></script>
 <script src="../lib/help-setup.js"></script>

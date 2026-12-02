@@ -104,6 +104,144 @@
   }
 
   /* ---------- 과제 선택 ---------- */
+  /* 과제별 약칭 · 결재 차례 (2026-12-02 사용자 "설정에서 과제 별로 위임전결 설정하고 약칭으로 저장하는거 해줘 그리고 그 과제 할때 그 위임전결을 사용할 수 있도록" ·
+   *   "과제책임자-팀장-(과제책임자가 소장 또는 원장인 경우)" · "과제책임자, 팀장 .. 이렇게 두고 사람 추가하고 드래그나 버튼눌러서 앞뒤 이동하게 해줘" · "결재라인 사용하기 해서 다른 과제 결재라인 갖어올 수도 있게"):
+   *   약칭 칸 = 사업비 관리 과제 카드의 ✎ 와 같은 storage.local.projectAliases · projectAliasesAt(공유 (Plus) 가 켜져 있으면 과제 사람들과 맞춤),
+   *   위임전결 칸 = settings.apprRules[과제번호] { order: [{ t: 'lead' | 'team' | 'user', … }](없으면 기본 차례 — 과제책임자 직책이 소장·원장이면 팀장 → 과제책임자), line: 결재선 이름 }.
+   *   차례는 칩으로 보이고 끌어 놓거나 ◀ ▶ 로 옮기며, 사람은 이름으로 찾아 끝에 더한다(× 로 뺌 — 행정지원 빠른 단추는 2026-12-02 사용자 "조주희는 빼주고,, 알아서 추가할게"로 뺌). [결재라인 사용하기]는 다른 과제의 차례·결재선을 그대로 가져온다.
+   *   결재선 목록·과제책임자 직책은 백그라운드 apprLines → storage.local.apprLineList { lines, leads }. 미리 보기 lib/appr-line.js preview, 신청 content/rnd-claim.js handleGeneralApprPopup */
+  const AL = self.KRX_APPR_LINE;
+  let aliasMap = {};            // storage.local.projectAliases
+  let apprRules = {};           // settings.apprRules
+  let apprDefault = '';         // settings.apprLineDefault
+  let apprList = null;          // storage.local.apprLineList { ts, lines:[{ key, name, who }], leads:{ [과제번호]: { id, name, duty } } }
+  let myName = '';              // storage.local.rndUser.userNm — 미리 보기에서 본인이 과제책임자인지
+  const apprPick = {};          // { [prjNo]: [사람] } — 같은 이름이 둘 이상일 때 고르는 단추
+  const nk = (v) => AL.nameKey(v);
+  let apprOrderDefault = [];    // settings.apprOrderDefault — 기본 결재 차례 (과제 차례를 정하지 않은 과제·새 과제). 설정 화면에서는 과제번호 '*' 줄로 다룸
+  const DEF = '*';
+  const leadInfo = (prjNo, p) => { const l = ((apprList && apprList.leads) || {})[prjNo] || {}; return { name: l.name || (p && p.rspr) || '', duty: l.duty || '' }; };
+  const orderFor = (prjNo) => (prjNo === DEF ? AL.orderOf({ order: apprOrderDefault }, '') : AL.orderOf(apprRules[prjNo] || {}, leadInfo(prjNo).duty, apprOrderDefault));
+  /* 이 과제가 쓸 결재선 { name, who } 와 어디서 정해졌는지 — choose 와 같은 차례 */
+  function lineFor(prjNo) {
+    const lines = (apprList && apprList.lines) || [];
+    const rule = prjNo === DEF ? {} : (apprRules[prjNo] || {});
+    const find = (v) => lines.find((l) => nk(l.name) === nk(v)) || null;
+    if (rule.line) return { line: find(rule.line) || { name: rule.line, who: '', missing: !!apprList }, src: 'setting' };
+    const a = prjNo !== DEF && aliasMap[prjNo] ? find(aliasMap[prjNo]) : null;
+    if (a) return { line: a, src: 'alias' };
+    if (apprDefault) return { line: find(apprDefault) || { name: apprDefault, who: '', missing: !!apprList }, src: 'default' };
+    return { line: lines[0] || null, src: '' };
+  }
+  function apprCell(p) {
+    const prjNo = p.prjNo, isDef = prjNo === DEF, rule = isDef ? {} : (apprRules[prjNo] || {});
+    const lines = (apprList && apprList.lines) || [];
+    const { line, src } = lineFor(prjNo);
+    const L = leadInfo(prjNo, p), order = orderFor(prjNo);
+    const teamNames = line ? String(line.who || line.name).split('→').map((x) => x.trim()).filter((x) => x && !/\(.+\)$/.test(x)) : [];
+    const label = (x) => x.t === 'lead' ? (isDef ? '과제책임자' : `과제책임자 ${L.name || ''}${L.duty && L.duty !== '팀원' ? `(${L.duty})` : ''}${myName && L.name === myName ? ' — 본인, 빠짐' : ''}`)
+      : x.t === 'team' ? `팀장 ${teamNames.join('·') || '(결재선)'}${src === 'alias' ? ` [${line.name}]` : ''}` : x.name;
+    const kind = (x) => (x.t === 'user' ? 'user' : x.t);
+    // 차례 칩 — 끌어 놓기 또는 ◀ ▶ 로 옮기고, 더한 사람은 × 로 뺌
+    let html = `<div class="appr-order" data-appr-order="${F.esc(prjNo)}">` + order.map((x, i) =>
+      `${i ? '<span class="appr-arrow">→</span>' : ''}<span class="appr-chip ${kind(x)}" draggable="true" data-appr-ord="${F.esc(prjNo)}" data-i="${i}" title="${F.esc(x.t === 'user' ? [x.dept, x.pos].filter(Boolean).join(' · ') : '끌어서 옮기기')}">`
+      + `<button type="button" data-appr-mv="${F.esc(prjNo)}" data-i="${i}" data-d="-1" title="앞으로" ${i ? '' : 'disabled'}>◀</button>${F.esc(label(x))}`
+      + `<button type="button" data-appr-mv="${F.esc(prjNo)}" data-i="${i}" data-d="1" title="뒤로" ${i < order.length - 1 ? '' : 'disabled'}>▶</button>`
+      + (x.t === 'user' ? `<button type="button" data-appr-del="${F.esc(prjNo)}" data-i="${i}" title="빼기">×</button>` : '') + '</span>').join('') + '</div>';
+    const chain = line && line.missing ? `결재선 "${line.name}" 이 결재선관리에 없어 신청이 멈춥니다`
+      : line ? AL.preview(line.who || line.name, isDef ? '과제책임자' : L.name, isDef ? '' : myName, order, L.duty) + (isDef ? ' (과제책임자가 소장·원장이면 팀장 뒤)' : !AL.orderToSave(order, L.duty, apprOrderDefault) ? ' · 기본 결재 차례' : '')
+      : (apprList ? '결재선관리에 저장된 결재선이 없습니다' : '');
+    if (chain) html += `<div class="appr-chain${line && line.missing ? ' bad' : ''}" title="결의서 신청 때 올라갈 결재 차례 (신청자 다음)">${F.esc(chain)}</div>`;
+    // 사람 더하기 · 동명이인 고르기 · 결재선 고르기(둘 이상일 때) · 결재라인 사용하기(다른 과제 · 기본)
+    const has = new Set(order.filter((x) => x.t === 'user').map((x) => x.name));
+    const others = (isDef ? [] : [{ prjNo: DEF }]).concat(((projectList && projectList.projects) || []).filter((q) => q.prjNo !== prjNo));
+    html += '<div class="appr-extra">'
+      + `<span class="appr-add"><input type="text" data-appr-name="${F.esc(prjNo)}" placeholder="결재자 이름"><button type="button" class="btn sm" data-appr-add="${F.esc(prjNo)}">추가</button></span>`
+      + (apprPick[prjNo] || []).map((c, i) => `<button type="button" class="btn sm" data-appr-pick="${F.esc(prjNo)}" data-i="${i}">${F.esc(c.name)} · ${F.esc(c.dept || '')} ${F.esc(c.pos || '')}</button>`).join('')
+      + (others.length ? `<select data-appr-copy="${F.esc(prjNo)}" title="다른 과제의 결재 차례(과제책임자·팀장·더한 사람)와 결재선을 그대로 가져옴"><option value="">결재라인 사용하기…</option>${others.map((q) => `<option value="${F.esc(q.prjNo)}">${F.esc(q.prjNo === DEF ? '기본 결재 차례' : (aliasMap[q.prjNo] || q.prjNo))} —${F.esc(AL.preview('팀장', '과제책임자', '', orderFor(q.prjNo), leadInfo(q.prjNo, q).duty))}</option>`).join('')}</select>` : '');
+    if (!isDef && (lines.length > 1 || rule.line)) {   // 결재선이 하나뿐이면 고를 것이 없어 숨김 (기본 줄은 아래 기본 결재선 select)
+      let opts = '<option value="">결재선: 자동 (약칭 → 기본)</option>';
+      opts += lines.map((l) => `<option value="${F.esc(l.name)}" ${rule.line && nk(l.name) === nk(rule.line) ? 'selected' : ''}>결재선: ${F.esc(l.name)}</option>`).join('');
+      if (rule.line && !lines.some((l) => nk(l.name) === nk(rule.line))) opts += `<option value="${F.esc(rule.line)}" selected>결재선: ${F.esc(rule.line)}${apprList ? ' (결재선관리에 없음)' : ''}</option>`;
+      html += `<select data-appr-line="${F.esc(prjNo)}">${opts}</select>`;
+    }
+    return html + '</div>';
+  }
+  /* 사람 찾기: 결재선 편집 팝업과 같은 사용자 검색(백그라운드 apprUserSearch) — 한 사람이면 바로 끝에, 여럿이면 고르는 단추 */
+  async function addPerson(prjNo, name) {
+    const q = String(name || '').replace(/\s/g, '');
+    if (!q) return;
+    setStatus('prjStatus', `${q} 찾는 중…`);
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'apprUserSearch', name: q }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) { setStatus('prjStatus', '사람을 찾지 못했습니다: ' + ((r && r.error) || '응답 없음'), true); return; }
+    const list = (r.list || []).filter((x) => x.name.replace(/\s/g, '') === q);
+    if (!list.length) { setStatus('prjStatus', `R&D ERP 에서 "${q}" 을 찾지 못했습니다.`, true); return; }
+    if (list.length > 1) { apprPick[prjNo] = list; renderProjects(); setStatus('prjStatus', `"${q}" 이 ${list.length}명입니다 — 위임전결 칸에서 한 사람을 고르세요.`); return; }
+    await pushPerson(prjNo, list[0]);
+  }
+  async function pushPerson(prjNo, x) {
+    delete apprPick[prjNo];
+    const order = orderFor(prjNo).filter((y) => !(y.t === 'user' && y.id === x.id));
+    order.push({ t: 'user', id: x.id, name: x.name, dept: x.dept || '', deptCd: x.deptCd || '', pos: x.pos || '', posCd: x.posCd || '' });
+    await saveOrder(prjNo, order);
+  }
+  /* 차례 저장 — 기본 차례와 같고 더한 사람이 없으면 저장하지 않음(직책을 따라감). 옛 칸(lead · pre · post)은 지움 */
+  async function saveOrder(prjNo, order, extra) {
+    if (prjNo === DEF) {   // 기본 결재 차례 — 과제책임자 → 팀장 뿐이면 빈 값(= 직책을 따라가는 기본)
+      const keep = AL.orderToSave(order, '', []);
+      apprOrderDefault = keep || [];
+      try { const cur = await S.load(); cur.apprOrderDefault = JSON.parse(JSON.stringify(apprOrderDefault)); await S.save(cur); renderProjects(); setStatus('prjStatus', `기본 결재 차례: ${AL.preview('팀장', '과제책임자', '', orderFor(DEF), '')} — 저장했습니다. 차례를 따로 정하지 않은 과제(새 과제 포함)가 씁니다.`); }
+      catch (e) { setStatus('prjStatus', '기본 결재 차례 저장 실패: ' + String((e && e.message) || e), true); }
+      return;
+    }
+    const keep = AL.orderToSave(order, leadInfo(prjNo).duty, apprOrderDefault);
+    await saveRule(prjNo, Object.assign({ order: keep || [], lead: '', pre: [], post: [] }, extra || {}));
+  }
+  function moveOrder(prjNo, from, to) {
+    const order = orderFor(prjNo);
+    if (from < 0 || from >= order.length || to < 0 || to >= order.length || from === to) return;
+    const [x] = order.splice(from, 1);
+    order.splice(to, 0, x);
+    saveOrder(prjNo, order);
+  }
+  /* 위임전결 칸 손잡이 — 과제 표와 기본 결재 차례 줄(#apprDefaultOrder)에 같이 */
+  let apprDrag = null;   // { prjNo, i } — 끌고 있는 칩
+  function bindAppr(root) {
+    const q = (sel) => root.querySelectorAll(sel);
+    q('button[data-appr-mv]').forEach((b) => b.addEventListener('click', () => { const i = Number(b.dataset.i); moveOrder(b.dataset.apprMv, i, i + Number(b.dataset.d)); }));
+    q('.appr-chip[draggable]').forEach((c) => {
+      c.addEventListener('dragstart', (ev) => { apprDrag = { prjNo: c.dataset.apprOrd, i: Number(c.dataset.i) }; c.classList.add('dragging'); try { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', c.dataset.apprOrd); } catch (e) {} });
+      c.addEventListener('dragend', () => { apprDrag = null; c.classList.remove('dragging'); root.querySelectorAll('.appr-chip.over').forEach((x) => x.classList.remove('over')); });
+      c.addEventListener('dragover', (ev) => { if (apprDrag && apprDrag.prjNo === c.dataset.apprOrd) { ev.preventDefault(); c.classList.add('over'); } });
+      c.addEventListener('dragleave', () => c.classList.remove('over'));
+      c.addEventListener('drop', (ev) => { ev.preventDefault(); c.classList.remove('over'); if (apprDrag && apprDrag.prjNo === c.dataset.apprOrd) moveOrder(c.dataset.apprOrd, apprDrag.i, Number(c.dataset.i)); apprDrag = null; });
+    });
+    q('button[data-appr-del]').forEach((b) => b.addEventListener('click', () => { const no = b.dataset.apprDel; const order = orderFor(no); order.splice(Number(b.dataset.i), 1); saveOrder(no, order); }));
+    const nameEl = (no) => root.querySelector(`input[data-appr-name="${CSS.escape(no)}"]`);
+    q('button[data-appr-add]').forEach((b) => b.addEventListener('click', () => { const i = nameEl(b.dataset.apprAdd); addPerson(b.dataset.apprAdd, i ? i.value : ''); }));
+    q('input[data-appr-name]').forEach((i) => i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addPerson(i.dataset.apprName, i.value); } }));
+    q('button[data-appr-pick]').forEach((b) => b.addEventListener('click', () => { const c = (apprPick[b.dataset.apprPick] || [])[Number(b.dataset.i)]; if (c) pushPerson(b.dataset.apprPick, c); }));
+    q('select[data-appr-line]').forEach((el) => el.addEventListener('change', () => saveRule(el.dataset.apprLine, { line: el.value })));
+    q('select[data-appr-copy]').forEach((el) => el.addEventListener('change', () => {   // 결재라인 사용하기: 그 과제(또는 기본)의 차례와 고른 결재선을 그대로
+      const to = el.dataset.apprCopy, from = el.value;
+      if (!from) return;
+      const order = orderFor(from).map((x) => Object.assign({}, x));
+      if (to === DEF) saveOrder(DEF, order);
+      else saveOrder(to, order, { line: from === DEF ? '' : ((apprRules[from] || {}).line || '') });
+    }));
+  }
+  /* 기본 결재선 select(#apprDefault) — 과제별로 고르지 않았고 약칭과 같은 이름의 결재선도 없는 과제에 */
+  function renderApprDefault() {
+    const el = $('apprDefault'); if (!el) return;
+    const lines = (apprList && apprList.lines) || [];
+    const d = String(apprDefault || '');
+    let opts = `<option value="">${F.esc(lines.length ? `첫 결재선 (${lines[0].name}${lines[0].who ? ' · ' + lines[0].who : ''})` : '결재선관리의 첫 결재선')}</option>`;
+    opts += lines.map((l) => `<option value="${F.esc(l.name)}" ${d && nk(l.name) === nk(d) ? 'selected' : ''}>${F.esc(l.name)}${l.who ? ' · ' + F.esc(l.who) : ''}</option>`).join('');
+    if (d && !lines.some((l) => nk(l.name) === nk(d))) opts += `<option value="${F.esc(d)}" selected>${F.esc(d)}${apprList ? ' (결재선관리에 없음)' : ''}</option>`;
+    el.innerHTML = opts;
+    $('apprDefaultWho').textContent = apprList ? `결재선관리의 결재선 ${lines.length}개 · ${F.fmtClock(apprList.ts)} 기준` : '결재선 불러오기를 누르면 R&D ERP 결재선관리의 결재선이 나옵니다.';
+  }
   function renderProjects() {
     const box = $('prjList');
     const projects = (projectList && projectList.projects) || [];
@@ -112,13 +250,15 @@
       const on = !excluded.has(p.prjNo);
       const period = (p.stDt || p.endDt) ? `${F.fmtDate(p.stDt)} ~ ${F.fmtDate(p.endDt)}` : '';
       return `<tr class="${on ? '' : 'off'}"><td><label><input type="checkbox" data-prj="${F.esc(p.prjNo)}" ${on ? 'checked' : ''}></label></td>
-        <td>${F.esc(p.rspr || '-')}</td><td class="no">${F.esc(p.prjNo)}</td><td class="nm">${F.esc(p.prjNm || (missing ? '(목록에 없는 과제)' : ''))}</td>
-        <td>${F.esc(period)}</td><td>${F.esc(p.status || '')}</td></tr>`;
+        <td>${F.esc(p.rspr || '-')}</td><td class="no">${F.esc(p.prjNo)}</td>
+        <td class="alias"><input type="text" data-alias="${F.esc(p.prjNo)}" value="${F.esc(aliasMap[p.prjNo] || '')}" maxlength="20" placeholder="약칭"></td>
+        <td class="nm">${F.esc(p.prjNm || (missing ? '(목록에 없는 과제)' : ''))}</td>
+        <td>${F.esc(period)}</td><td>${F.esc(p.status || '')}</td><td class="appr">${apprCell(p)}</td></tr>`;
     };
     let rows = projects.map((p) => row(p, false)).join('');
     rows += Array.from(excluded).filter((no) => !known.has(no)).map((no) => row({ prjNo: no }, true)).join('');
     box.innerHTML = rows
-      ? `<table class="prj-table"><thead><tr><th></th><th>과제책임자</th><th>과제번호</th><th>과제명</th><th>과제기간</th><th>상태</th></tr></thead><tbody>${rows}</tbody></table>`
+      ? `<table class="prj-table"><thead><tr><th></th><th>과제책임자</th><th>과제번호</th><th>약칭</th><th>과제명</th><th>과제기간</th><th>상태</th><th>위임전결 (결재 차례)</th></tr></thead><tbody>${rows}</tbody></table>`
       : '<div class="issued-empty">조회된 과제가 없습니다. R&amp;D ERP에 로그인된 상태에서 <b>과제 목록 새로고침</b>을 누르세요.</div>';
     const info = () => { $('prjInfo').textContent = projectList && projectList.ts ? `${projects.length}개 과제 · ${F.fmtClock(projectList.ts)} 기준 · 제외 ${excluded.size}개` : ''; };
     info();
@@ -128,6 +268,95 @@
       info();
       onExcludedChanged();
     }));
+    box.querySelectorAll('input[data-alias]').forEach((el) => el.addEventListener('change', () => saveAlias(el.dataset.alias, el.value)));
+    bindAppr(box);
+    const defBox = $('apprDefaultOrder');
+    if (defBox) { defBox.innerHTML = apprCell({ prjNo: DEF }); bindAppr(defBox); }   // 기본 결재 차례 줄
+    renderApprDefault();
+  }
+  async function saveApprDefault(value) {
+    apprDefault = String(value || '').trim();
+    try {
+      const cur = await S.load();
+      cur.apprLineDefault = apprDefault;
+      await S.save(cur);
+      renderProjects();
+      setStatus('prjStatus', apprDefault ? `기본 결재선을 "${apprDefault}" 로 저장했습니다.` : '기본 결재선 = 결재선관리의 첫 결재선');
+    } catch (e) { setStatus('prjStatus', '기본 결재선 저장 실패: ' + String((e && e.message) || e), true); }
+  }
+  $('apprDefault').addEventListener('change', (ev) => saveApprDefault(ev.target.value));
+  $('btnApprLines').addEventListener('click', () => loadApprLines(false));
+  /* 약칭 결재선 자동 생성 (2026-12-02 사용자 "결재선 자동 생성하도록 해줘"): 먼저 만들 줄을 받아(dry) 확인 창 → 백그라운드 apprLineMake 가 R&D ERP 결재선관리에 등록(appr0043_08). 이미 있는 이름은 그대로 */
+  $('apprLineAuto').addEventListener('change', async () => {
+    try { const cur = await S.load(); cur.apprLineAuto = $('apprLineAuto').checked; await S.save(cur); setStatus('prjStatus', $('apprLineAuto').checked ? '신청 때 약칭 결재선이 없으면 만들어 씁니다.' : '약칭 결재선을 저절로 만들지 않습니다 (기본 결재선 + 과제책임자로 올림).'); }
+    catch (e) { setStatus('prjStatus', '저장 실패: ' + String((e && e.message) || e), true); }
+  });
+  $('btnApprMake').addEventListener('click', async () => {
+    const btn = $('btnApprMake');
+    btn.disabled = true;
+    try {
+      setStatus('prjStatus', '만들 결재선을 알아보는 중…');
+      const prjNos = ((projectList && projectList.projects) || []).map((p) => p.prjNo).filter((no) => !excluded.has(no));
+      const dry = await chrome.runtime.sendMessage({ type: 'apprLineMake', prjNos, dry: true });
+      if (!dry || !dry.ok) { setStatus('prjStatus', '알아보지 못했습니다: ' + ((dry && dry.error) || '응답 없음'), true); return; }
+      const rs = dry.results || [];
+      const plan = rs.filter((r) => r.state === 'plan' || r.state === 'planUpdate');
+      const line = (r) => `· ${r.alias} (${r.prjNo})`;
+      const other = [
+        ...rs.filter((r) => r.state === 'exists').map((r) => `${line(r)} — 직접 만든 결재선이 있음, 그대로 씀`),
+        ...rs.filter((r) => r.state === 'same').map((r) => `${line(r)} — 이미 맞음`),
+        ...rs.filter((r) => r.state === 'noAlias').map((r) => `· ${r.prjNo} — 약칭 없음, 건너뜀`),
+        ...rs.filter((r) => r.state === 'error').map((r) => `${line(r)} — 못 만듦: ${r.error}`)];
+      if (!plan.length) { setStatus('prjStatus', '새로 만들 결재선이 없습니다. ' + other.join(' ')); return; }
+      if (!confirm(`R&D ERP 결재선관리에 아래 약칭 결재선을 만들거나 고칩니다 (신청자 다음 결재 차례):\n\n${plan.map((r) => `${line(r)}${r.state === 'planUpdate' ? ' [고침]' : ' [새로]'}: ${r.who}  ← ${r.base} 바탕`).join('\n')}${other.length ? '\n\n' + other.join('\n') : ''}\n\n만들까요?`)) { setStatus('prjStatus', '취소했습니다.'); return; }
+      setStatus('prjStatus', '결재선을 만드는 중…');
+      const r = await chrome.runtime.sendMessage({ type: 'apprLineMake', prjNos: plan.map((x) => x.prjNo) });
+      if (!r || !r.ok) { setStatus('prjStatus', '만들지 못했습니다: ' + ((r && r.error) || '응답 없음'), true); return; }
+      const bad = (r.results || []).filter((x) => x.state === 'error');
+      await loadApprLines(true);
+      setStatus('prjStatus', `결재선 ${r.made}개를 만들거나 고쳤습니다.${bad.length ? ' 못 만듦: ' + bad.map((x) => `${x.alias} — ${x.error}`).join(' · ') : ''}`, !!bad.length);
+    } catch (e) { setStatus('prjStatus', '실패: ' + String((e && e.message) || e), true); }
+    finally { btn.disabled = false; }
+  });
+  /* 약칭 — 사업비 관리 ✎(lib/staff-ui.js setAlias)와 같은 저장: projectAliases[과제](비우면 지움) · projectAliasesAt[과제] = 지금, 그리고 공유 요청 */
+  async function saveAlias(prjNo, value) {
+    const alias = String(value || '').trim().slice(0, 20);
+    try {
+      const l = await chrome.storage.local.get(['projectAliases', 'projectAliasesAt']);
+      const map = Object.assign({}, l.projectAliases || {}), at = Object.assign({}, l.projectAliasesAt || {});
+      if ((map[prjNo] || '') === alias) return;
+      if (alias) map[prjNo] = alias; else delete map[prjNo];
+      at[prjNo] = Date.now();
+      await chrome.storage.local.set({ projectAliases: map, projectAliasesAt: at });
+      aliasMap = map;
+      try { chrome.runtime.sendMessage({ type: 'planSyncQueue', reason: 'alias' }); } catch (e) {}
+      renderProjects();
+      setStatus('prjStatus', alias ? `${prjNo} 약칭을 "${alias}" 로 저장했습니다.` : `${prjNo} 약칭을 지웠습니다.`);
+    } catch (e) { setStatus('prjStatus', '약칭 저장 실패: ' + String((e && e.message) || e), true); }
+  }
+  /* 위임전결 — settings.apprRules[과제] 의 order(차례 — 빈 배열이면 지움 = 기본 결재 차례) · line(결재선 이름 | 없음)을 고치고 바로 저장. 옛 칸(lead · pre · post)은 빈 값으로 지움. 다 없으면 과제 항목을 지움 */
+  async function saveRule(prjNo, patch) {
+    const r = Object.assign({}, apprRules[prjNo] || {});
+    for (const [k, v] of Object.entries(patch)) {
+      if (Array.isArray(v)) { if (v.length) r[k] = v; else delete r[k]; continue; }   // order (옛 pre · post 는 빈 배열로 지움)
+      const x = String(v || '').trim(); if (x) r[k] = x; else delete r[k];
+    }
+    if (Object.keys(r).length) apprRules[prjNo] = r; else delete apprRules[prjNo];
+    try {
+      const cur = await S.load();
+      cur.apprRules = JSON.parse(JSON.stringify(apprRules));
+      await S.save(cur);
+      renderProjects();
+      setStatus('prjStatus', `${aliasMap[prjNo] || prjNo} 결재 차례: ${AL.preview('팀장', '과제책임자', '', orderFor(prjNo), leadInfo(prjNo).duty)}${r.order ? '' : ' (기본 결재 차례)'}${r.line ? ` · 결재선 "${r.line}"` : ''} — 저장했습니다. 확장이 만든 약칭 결재선은 다음 신청 때(또는 [약칭 결재선 만들기]로) 맞춥니다.`);
+    } catch (e) { setStatus('prjStatus', '위임전결 저장 실패: ' + String((e && e.message) || e), true); }
+  }
+  /* 내 R&D ERP 결재선 목록을 다시 받아 위임전결 칸에 */
+  async function loadApprLines(quiet) {
+    if (!quiet) setStatus('prjStatus', 'R&D ERP 결재선관리에서 결재선을 불러오는 중…');
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'apprLines' }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (r && r.ok) { apprList = { ts: r.ts, lines: r.lines || [], leads: r.leads || {} }; renderProjects(); if (!quiet) setStatus('prjStatus', `결재선 ${apprList.lines.length}개를 불러왔습니다.${apprList.lines.length ? '' : ' R&D ERP 전자결재 › 결재선관리에서 결재선을 먼저 저장하세요.'}`); }
+    else if (!quiet) setStatus('prjStatus', '결재선을 불러오지 못했습니다: ' + ((r && r.error) || '응답 없음'), true);
   }
   /* 과제 체크를 바꾸면 "저장"을 누르지 않아도 바로 적용: 아래 카드 목록을 다시 그리고, 제외 목록만 설정에 저장(→ 백그라운드가 다시 조회) */
   let excludeTimer = null;
@@ -148,7 +377,11 @@
     } catch (e) { setStatus('prjStatus', '적용 실패: ' + String((e && e.message) || e), true); }
   }
   async function loadProjects() {
-    projectList = (await chrome.storage.local.get('projectList')).projectList || null;
+    const l = await chrome.storage.local.get(['projectList', 'projectAliases', 'apprLineList', 'rndUser']);
+    myName = String((l.rndUser && l.rndUser.userNm) || '').trim();
+    projectList = l.projectList || null;
+    aliasMap = Object.assign({}, l.projectAliases || {});
+    apprList = l.apprLineList || apprList;
     renderProjects();
     renderSharePrj();   // 공유 (Plus) › 과제별 공유 › 고른 과제만의 목록
     renderSitesPrj();   // 공유 (Plus) › 전체 공유 › 공유할 과제(가맹점)의 목록
@@ -418,6 +651,10 @@
     $('myEmpNo').value = s.myEmpNo || '';
     $('myName').value = s.myName || '';
     excluded = new Set((s.excludedProjects || []).map((x) => String(x).trim()).filter(Boolean));
+    apprRules = JSON.parse(JSON.stringify(s.apprRules || {}));   // 과제별 위임전결 { lead, line }
+    apprDefault = String(s.apprLineDefault || '');
+    apprOrderDefault = Array.isArray(s.apprOrderDefault) ? s.apprOrderDefault : [];   // 기본 결재 차례
+    $('apprLineAuto').checked = s.apprLineAuto !== false;   // 약칭 결재선 자동 생성 (기본 켜짐)
     renderProjects();
     $('accountRule').checked = s.accountRule !== false;
     $('showShared').checked = !!s.showShared;
@@ -566,6 +803,10 @@
       planAutoFull: $('planAutoFull').checked,   // 예상 비용: 인건비·간접비는 남은 예산잔액 모두 사용 (lib/plan.js itemPlan)
       budgetItemInclude: Object.assign({}, bgtInclude),   // 비목 선택 구역에서 고른 포함/제외 (체크 변경 시 즉시 저장되기도 함)
       excludedProjects: Array.from(excluded),
+      apprRules: JSON.parse(JSON.stringify(apprRules)),   // 과제별 위임전결 (과제 선택 표의 위임전결 칸 — 고를 때 바로 저장되기도 함)
+      apprLineDefault: apprDefault,            // 기본 결재선 (과제 선택 위의 select)
+      apprOrderDefault: JSON.parse(JSON.stringify(apprOrderDefault)),   // 기본 결재 차례 (과제 차례를 정하지 않은 과제·새 과제)
+      apprLineAuto: $('apprLineAuto').checked,  // 신청 때 약칭 결재선이 없으면 만들기
       onlyMyProjects: $('onlyMyProjects').checked,
       myEmpNo: $('myEmpNo').value.trim(),
       myName: $('myName').value.trim(),
@@ -1854,7 +2095,7 @@ ${lines.length ? lines.join('\n') : d.names.join(', ')}`)) { setStatus(statusId,
     if (area === 'local' && ch.captureLog) loadCapture();
     if (area === 'local' && ch.unapprovedSnapshot) showSnapshot();
     if (area === 'local' && ch.issuedCards) loadIssued();
-    if (area === 'local' && ch.projectList) loadProjects();
+    if (area === 'local' && (ch.projectList || ch.projectAliases)) loadProjects();   // 약칭은 사업비 관리 ✎ · 공유 (Plus) 로도 바뀜
     if (area === 'local' && ch.cache && ch.cache.newValue) { loadBgtItems(); showNameCandidates(); }
     if (area === 'local' && ch.rndUser) showRndUser();
     if (area === 'local' && ch.hrPay) showHr();
@@ -1874,6 +2115,7 @@ ${lines.length ? lines.join('\n') : d.names.join(', ')}`)) { setStatus(statusId,
   if (self.KRX_FETCH_CHAT) await KRX_FETCH_CHAT.init({ base: helpBase, sites: () => fetchList, docsMap: kindDocsNow, onHowto: applyHowto, onDone: issueDone });   // 찾는 방법 익히기 (options/fetch-chat.js)
   await fetchFromHash();
   await loadProjects();
+  loadApprLines(true).catch(() => {});   // 위임전결 칸의 R&D ERP 결재선 목록 (로그인 안 돼 있으면 조용히 지난 목록 그대로)
   await loadResearch();
   await showRndUser();
   await showNameCandidates();

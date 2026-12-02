@@ -372,3 +372,37 @@ label.share-scope-opt { display: inline-flex; align-items: center; gap: 5px; mar
 @media (prefers-reduced-motion: reduce) {
   *, *::after { transition: none !important; }
 }
+/* 과제 선택 — 약칭 · 위임전결 (2026-12-02) */
+h3.sub { font-size: 14px; margin: 18px 0 6px; }
+.prj-table td.alias input { width: 80px; padding: 3px 6px; font-size: 12.5px; }
+.prj-table td.appr { min-width: 230px; }
+.prj-table td.appr select { max-width: 240px; font-size: 12px; padding: 2px 4px; margin-bottom: 2px; }
+.prj-table .appr-chain { font-size: 11.5px; color: #4b5563; margin-top: 2px; }
+.prj-table .appr-chain.bad { color: #b42318; }
+#apprDefault { max-width: 360px; }
+.prj-table .appr-extra { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.prj-table .appr-chip { display: inline-flex; align-items: center; gap: 2px; background: #eef2f7; border-radius: 10px; padding: 1px 4px 1px 8px; font-size: 11.5px; }
+.prj-table .appr-chip button { border: 0; background: none; cursor: pointer; color: #6b7480; font-size: 13px; line-height: 1; padding: 0 2px; }
+.prj-table .appr-add { display: inline-flex; gap: 3px; align-items: center; }
+.prj-table .appr-add input { width: 90px; padding: 2px 6px; font-size: 12px; }
+.prj-table .appr-add select { font-size: 12px; padding: 1px 2px; margin: 0; }
+.prj-table .btn.sm { padding: 2px 8px; font-size: 11.5px; }
+/* 결재 차례 칩 (2026-12-02 — 끌어 놓기 · ◀ ▶) */
+.appr-order { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.appr-order .appr-arrow { color: #9aa1ab; font-size: 11px; }
+.appr-order .appr-chip { cursor: grab; user-select: none; border: 1px solid transparent; }
+.appr-order .appr-chip.lead { background: #e8f0fe; }
+.appr-order .appr-chip.team { background: #e9f7ef; }
+.appr-order .appr-chip.dragging { opacity: .45; }
+.appr-order .appr-chip.over { border-color: #2563eb; }
+.appr-order .appr-chip button[disabled] { visibility: hidden; }
+.prj-table .appr-extra select, .appr-def .appr-extra select { font-size: 12px; padding: 1px 4px; max-width: 220px; }
+.appr-def-row { align-items: flex-start; }
+.appr-def { flex: 1; min-width: 300px; }
+.appr-def .appr-chip { display: inline-flex; align-items: center; gap: 2px; background: #eef2f7; border-radius: 10px; padding: 1px 4px 1px 8px; font-size: 11.5px; }
+.appr-def .appr-chip button { border: 0; background: none; cursor: pointer; color: #6b7480; font-size: 12px; line-height: 1; padding: 0 2px; }
+.appr-def .appr-extra { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.appr-def .appr-add input { width: 90px; padding: 2px 6px; font-size: 12px; }
+.appr-def .appr-chain { font-size: 11.5px; color: #4b5563; margin-top: 2px; }
+.appr-def .btn.sm { padding: 2px 8px; font-size: 11.5px; }
+.prj-table .appr-chip button { font-size: 11px; }
