@@ -44,7 +44,7 @@ const job = sf.start(input, {
       fs.writeFileSync(path.join(outDir, f.name), src.buf);
       files.push(Object.assign({}, f, { saved: path.join(outDir, f.name) }));
     }
-    console.log(JSON.stringify({ state: j.state, summary: j.summary, error: j.error, item: j.item, matched: j.matched, howto: j.howto, files, missing: j.missing, cost: j.cost, seconds: Math.round((j.endedAt - j.startedAt) / 1000) }, null, 1));
+    console.log(JSON.stringify({ state: j.state, summary: j.summary, error: j.error, item: j.item, matched: j.matched, ref: j.ref, howto: j.howto, files, missing: j.missing, cost: j.cost, seconds: Math.round((j.endedAt - j.startedAt) / 1000) }, null, 1));
     process.exit(j.state === 'done' ? 0 : 1);
   },
 });

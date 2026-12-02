@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const chrome = require('./chrome');
 const P = require('./prompt');
+const AZ = require('./azure-api');
 
 const JOB_ROOT = path.join(os.tmpdir(), 'krx-help-fetch');
 const HELPER = path.join(__dirname, 'cdp.mjs');
@@ -102,7 +103,7 @@ function start(input, opts) {
   cleanupOld();
   const id = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '-' + crypto.randomBytes(3).toString('hex');
   const dir = path.join(JOB_ROOT, id);
-  const job = { id, state: 'running', label: input.site.label, docs: input.site.docs, startedAt: Date.now(), endedAt: 0, lines: [], say: '', summary: '', error: '', item: '', matched: '', howto: '', files: null, missing: [], cost: 0, model: opts.model, dir, input, onLine: opts.onLine };
+  const job = { id, state: 'running', label: input.site.label, docs: input.site.docs, startedAt: Date.now(), endedAt: 0, lines: [], say: '', summary: '', error: '', item: '', matched: '', ref: '', howto: '', files: null, missing: [], cost: 0, model: opts.model, dir, input, onLine: opts.onLine };
   jobs.set(id, job);
   for (const k of Array.from(jobs.keys()).slice(0, -KEEP_JOBS)) jobs.delete(k);
   running = { job, child: null, opts, timer: setTimeout(() => cancel(id, `시간 초과 (${Math.round(TIMEOUT_MS / 60000)}분)`), TIMEOUT_MS) };
@@ -111,6 +112,12 @@ function start(input, opts) {
   return job;
 }
 async function run(job, input, opts) {
+  if (AZ.applies(input)) {   // Azure 인보이스(가맹점 이름의 G 번호): 포털 화면 대신 청구 API 로 — 사내망이 portal.azure.com 을 막아도 됨 (azure-api.js). 못 하면 아래 브라우저 경로
+    const az = await AZ.fetchInvoice(job, input, (k, s) => log(job, k, s), opts.env);
+    if (job.state !== 'running') return;
+    if (az.patch) return finish(job, az.patch);
+    if (az.skip) log(job, 'warn', `청구 API 로 못 받음 — ${az.skip} · 포털 화면으로 찾습니다`);
+  }
   const browser = await chrome.ensureBrowser(input.site.browser);   // 가맹점이 고른 Chrome(바로가기 이름·포트·주소) → 없으면 local.json·환경 변수·기본 작업용 프로필
   if (job.state !== 'running') return;
   log(job, 'info', browser.external ? `브라우저 ${browser.label || browser.http} 에 연결${browser.launched ? ' (바로가기로 띄움)' : ''}${browser.fallback ? ` — ${browser.fallback}` : ''}` : browser.launched ? '작업용 Chrome 을 띄움' : '작업용 Chrome 에 연결');

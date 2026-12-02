@@ -135,6 +135,7 @@
   } catch (e) {}
   try { state.plans = await KRX_PLAN.load(); } catch (e) {}
   try { state.payPlans = await KRX_PAY.load(); } catch (e) {}   // 받기 예정 연구수당 (lib/pay.js)
+  try { state.payRaise = await KRX_PAY.loadRaise(); } catch (e) {}   // 임금 인상 가정(정률·정액 — lib/pay.js payRaise, 2026-11-06)
   try { state.partPlans = await KRX_PART.load(); } catch (e) {}   // 예비 참여율(참여 계획) (lib/part.js)
   try { state.prep = await KRX_PREP.load(); } catch (e) {}        // 청구 준비: 거래별 청구종류·첨부 파일 (lib/prep.js)
   try { state.research = await KRX_RESEARCH.load(); } catch (e) {}   // 연구개발계획서(연구내용) 참조 — 패널의 연구내용 탭 (lib/research.js, render.js researchSection)
@@ -186,7 +187,9 @@
       else if (act === 'settings') { ev.preventDefault(); safe(() => chrome.runtime.sendMessage({ type: 'openOptions' })); }
       else if (act === 'git') { ev.preventDefault(); safe(() => { const m = self.KRX_GIT && KRX_GIT.act(state); return m ? chrome.runtime.sendMessage(m) : null; }); }   // 제목 줄 업데이트 단추(lib/gitsync.js): 새 커밋이면 받기(gitPull) · 받은 뒤 ↻ 면 확장 다시 불러오기(gitReload) · 그 밖에는 다시 확인(gitCheck) (2026-10-23)
       else if (act === 'llm-prompt') { ev.preventDefault(); safe(() => KRX_RENDER.copyLlmPrompt(btn, state, 'eClass 패널 제목 줄')); }   // 제목 줄 B(브릿지) 아이콘(Help 서버가 없을 때만) → 연결 지침(lib/help-setup.js 의 설정 프롬프트)을 클립보드에, 잠깐 ✓ (2026-10-23 사용자 "B를 클릭하면 연결 지침을 복사하게 해줘")
+      else if (act === 'help-start') { ev.preventDefault(); safe(() => KRX_RENDER.startHelp(state, draw)); }   // 제목 줄 [서버 실행](Help 서버가 없을 때만) → background.js helpStart (네이티브 호스트로 서버를 창 없이, 2026-11-27)
       else if (act === 'toggle') { if (ev.target.closest('a')) return; ev.preventDefault(); state.collapsed = !state.collapsed; safe(() => chrome.storage.local.set({ panelCollapsed: state.collapsed })); draw(); }
+      else if (act === 'bgt-all') { ev.preventDefault(); const k = btn.dataset.prj; if (!state.bgtAll) state.bgtAll = new Set(); if (state.bgtAll.has(k)) state.bgtAll.delete(k); else state.bgtAll.add(k); draw(); }   // 과제집행비율 표 머리글 톱니 — 설정에서 제외한 비목도 보이기 (lib/render.js budgetTable, 저장 안 함)
       else if (act === 'prj') { ev.preventDefault(); const k = btn.dataset.prj; if (state.expanded.has(k)) state.expanded.delete(k); else state.expanded.add(k); draw(); }
       else if (act === 'view') { ev.preventDefault(); state.view = btn.dataset.view === 'card' ? 'card' : 'project'; safe(() => chrome.storage.local.set({ panelView: state.view })); draw(); }
       else if (act === 'section') {   // 본문 스위치 또는 헤더 칩(미청구/집행비율). 접힌 패널이면 펼친다
@@ -208,7 +211,7 @@
     state.loading = true; state.fatal = null; draw();
     try {
       const res = await chrome.runtime.sendMessage({ type: 'getData', force: !!force, full: !!force });   // ↻: 참여인력(계상률) 캐시(2시간)도 건너뛰고 다시 조회
-      if (res && !res.error) state.data = res; else state.fatal = (res && res.error) || '응답 없음';
+      if (res && (res.ts || !res.error)) state.data = res; else state.fatal = (res && res.error) || '응답 없음';   // ts 가 있으면 조회 결과(조회 오류는 그 안의 error 로 한 번만 — popup.js 와 같음)
     } catch (e) {
       const msg = String((e && e.message) || e);
       state.fatal = /context invalidated/i.test(msg) ? null : msg;

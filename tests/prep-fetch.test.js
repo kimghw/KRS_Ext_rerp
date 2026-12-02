@@ -201,6 +201,14 @@ test('결과 검사: 저장되지 않은 파일·요청 밖 종류는 버리고,
   assert.deepStrictEqual(r.missing.map((m) => m.kind).sort(), ['강의내용', '수강증']);
   const r2 = P.parse(input, null, manifest);
   assert.deepStrictEqual(r2.files.map((f) => f.name), ['거래명세서_a.pdf'], '요청한 종류만');
+  // 청구서 번호(구독 자동 청구 checkDoc) — ref 만 받음
+  const r3 = P.parse(input, { summary: 's', files: [], missing: [], ref: ' 97E35CF7-0019 ', apprSeen: '1', card4Seen: '4126' }, manifest);
+  assert.strictEqual(r3.ref, '97E35CF7-0019'); assert.strictEqual(r3.apprSeen, undefined); assert.strictEqual(r3.card4Seen, undefined);
+  assert.ok(P.build(input).schema.properties.ref && !P.build(input).schema.properties.apprSeen && /청구서\(Invoice\) 번호가 있으면 그것/.test(P.SYSTEM));
+  // 구독 줄의 지난 청구서 번호 → 같은 계정(앞부분)의 청구서를 고르라는 줄
+  const withPrev = P.clean(Object.assign({}, body, { tx: Object.assign({}, body.tx, { prevRef: '97E35CF7-0019' }) }));
+  assert.ok(/지난 청구서 번호: 97E35CF7-0019 — .*"97E35CF7-"/.test(P.build(withPrev).prompt));
+  assert.ok(!/지난 청구서 번호/.test(P.build(input).prompt), '없으면 줄도 없음');
 });
 
 /* ---------- lib/prep-store.js addFetched ---------- */
@@ -219,6 +227,21 @@ test('받은 서류 → 첨부 파일: 종류를 정해 두고(fetch) 자동 분
   const e2 = await PS.setFileKind('39202010|4126', f.id, '수강증');
   assert.strictEqual(e2.files[0].name, '수강증_inflearn.com_1.pdf');
   assert.ok(blobs.has(f.id));
+});
+
+test('받은 서류의 base 에 확장자가 없어도 올리는 이름에는 확장자가 붙음 (없으면 ERP 첨부가 "올릴 수 있는 파일 없음")', async () => {
+  reset();
+  const r = await PS.addFetched('00403260|4126', { appr: '00403260', card4: '4126' }, [
+    { name: 'G198084256.pdf', base: 'Azure_인보이스_G198084256', kind: '거래명세서', mime: 'application/pdf', blob: new Blob(['%PDF'], { type: 'application/pdf' }) },
+  ], '찾아오기: Azure');
+  const f = r.entry.files[0];
+  assert.strictEqual(f.name, '거래명세서_Azure_인보이스_G198084256.pdf');
+  // 고치기 전에 확장자 없이 저장된 항목: 올릴 때(getEntry) 붙임
+  await PS.addFiles('00403260|4126', { appr: '00403260', card4: '4126' }, [{ name: '인보이스_Azure_인보이스_G198084256', mime: 'application/pdf', b64: Buffer.from('%PDF').toString('base64') }]);
+  const g = await PS.getEntry('00403260', '4126', true);
+  assert.strictEqual(g.files[1].name, '인보이스_Azure_인보이스_G198084256.pdf');
+  assert.strictEqual(PS.withExt('a.hwp', 'b.pdf', 'application/pdf'), 'a.hwp');   // 이미 확장자가 있으면 그대로
+  assert.strictEqual(PS.withExt('메모', '', 'application/x-unknown'), '메모');
 });
 
 /* ---------- lib/prep-fetch.js ---------- */

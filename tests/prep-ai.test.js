@@ -16,7 +16,9 @@ globalThis.chrome = { storage: { local: {
   set: async (o) => { for (const [k, v] of Object.entries(o)) store[k] = JSON.parse(JSON.stringify(v)); },
 } } };
 let settings = null;
-globalThis.KRX_SETTINGS = { DEFAULTS: { claimHelper: { attachKinds: ['거래명세서', '교육내용', '수료증'] } }, load: async () => settings };
+require(path.join(root, 'lib/settings.js'));
+const attachKindsFor = KRX_SETTINGS.attachKindsFor;   // 진짜 것 (첨부 파일 종류 = 늘 보이는 종류 + 지출 내용의 서류)
+globalThis.KRX_SETTINGS = { DEFAULTS: { claimHelper: { attachKinds: ['거래명세서', '교육내용', '수료증'] } }, load: async () => settings, attachKindsFor };
 const calls = [];
 let reply = null, healthReply = null;
 const apiCalls = [];   // Claude API (api.anthropic.com) 로 간 요청 { url, method, headers, body }
@@ -158,6 +160,27 @@ test('run: 항목이 없는 거래(줄을 처음 엶)는 가맹점 정보로 청
   assert.strictEqual(store.claimPrep[KEY].typeBy, 'auto');
   const again = await AI.run(KEY, META);
   assert.strictEqual(again.skipped, 'none'); assert.strictEqual(calls.length, 1);
+});
+test('run: 청구종류 후보에 지출 내용(설정 expenseUses)을 용도로 붙이고, 프롬프트는 용도를 전에 고른 예보다 앞세움 (2026-11-04)', async () => {
+  reset(); settings.claimHelper.quickPicks = PICKS.concat(['연구인력 지원비=연구인력 지원비', '교육=연구인력지원비']);
+  settings.claimHelper.expenseUses = ['학회·컨퍼런스·세미나 등록비=연구인력 지원비', '교육·온라인 강의 수강료=연구인력지원비', '인쇄·제본=연구활동비 기타비용', '잘못된 줄'];
+  await AI.run(KEY, META);
+  const picks = calls[0].picks;
+  for (const label of ['연구인력 지원비', '교육']) assert.strictEqual(picks.find((p) => p.label === label).hint.replace(/^세목 "[^"]*", /, ''), '용도: 학회·컨퍼런스·세미나 등록비, 교육·온라인 강의 수강료', label);   // 띄어쓰기 무시 · 세목 항목명으로도
+  assert.strictEqual(picks.find((p) => p.label === '연구활동비 기타비용').hint, '용도: 인쇄·제본');
+  assert.ok(!/용도/.test(picks.find((p) => p.label === '회의비').hint), '가리키는 내용이 없는 후보에는 용도 없음');
+  assert.strictEqual(calls[0].use, '', '고른 지출 내용 없음');
+  // 사용자가 지출 내용을 고른 거래 → 청구내역을 쓸 때 지출 내용을 같이 보냄
+  store.claimPrep[KEY] = Object.assign(store.claimPrep[KEY], { type: '연구인력 지원비', typeBy: 'user', use: '교육·온라인 강의 수강료', useType: '연구인력 지원비' });
+  healthReply.classifyPtcl = true; settings.help.autoPtcl = true; reply = { ok: true, ptcl: { value: '온라인 강의 수강', reason: '' }, files: [] };
+  await AI.run(KEY, META);
+  assert.strictEqual(calls[calls.length - 1].use, '교육·온라인 강의 수강료');
+  const withUse = classify.clean(Object.assign({}, calls[calls.length - 1]));
+  assert.ok(classify.build(withUse).content[0].text.includes('- 지출 내용: 교육·온라인 강의 수강료 (사용자가 고름)'));
+  const input = classify.clean({ tx: { shop: '주식회사 인프랩', amount: 43560 }, wantType: true, picks, kinds: [], history: [{ shop: '주식회사 인프랩', type: '연구활동비 기타비용' }] });
+  assert.ok(input.picks.find((p) => p.label === '연구인력 지원비').hint.includes('온라인 강의'), 'clean 의 hint 120자 안');
+  assert.ok(classify.build(input).content[0].text.includes('- 연구인력 지원비 — 용도: '));
+  assert.ok(/"용도:".*우선/.test(classify.SYSTEM));
 });
 test('run: 청구내역이 바뀌면 Claude 가 고른 청구종류를 다시 묻고, 사용자가 고른 뒤에는 묻지 않음', async () => {
   reset(); await AI.run(KEY, META);
