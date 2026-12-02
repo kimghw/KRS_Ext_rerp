@@ -588,6 +588,7 @@ chrome.runtime.onInstalled.addListener(() => {   // 설치/업데이트/재로�
     .then(injectHrIntoOpenTabs)
     .then(injectMailDragIntoOpenTabs)
     .then(() => { scheduleAlarm(); refresh(true).catch(() => {}); });
+  sitesGitMerge(false).catch(() => {});   // 깃 공유 가맹점(shared/fetch-sites.json) — 깃 받기 뒤 다시 불러오면 여기서 합쳐짐
   // 열려 있는 eClass 홈 탭은 옛 콘텐츠 스크립트가 남아 통신이 끊기므로 새로고침
   try {
     chrome.tabs.query({ url: ['https://eclass.krs.co.kr/eClassVer4/Home/Index*', 'https://eclass.krs.co.kr/eClassVer4/Home', 'https://eclass.krs.co.kr/eClassVer4/'] }, (tabs) => {
@@ -596,7 +597,7 @@ chrome.runtime.onInstalled.addListener(() => {   // 설치/업데이트/재로�
     });
   } catch (e) {}
 });
-chrome.runtime.onStartup.addListener(() => { ensureHrRules(); scheduleAlarm(); getCache().then(updateBadge); helpAutoStart('startup').catch(() => {}); });   // 브라우저를 켜면 Help 서버도 (없으면 · 실행기가 등록돼 있으면)
+chrome.runtime.onStartup.addListener(() => { ensureHrRules(); scheduleAlarm(); getCache().then(updateBadge); helpAutoStart('startup').catch(() => {}); sitesGitMerge(false).catch(() => {}); });   // 브라우저를 켜면 Help 서버도 (없으면 · 실행기가 등록돼 있으면)
 
 /* 툴바 아이콘 클릭 → 사이드 패널(기본, 0.8.5) 또는 팝업 창(설정 actionPopup). 둘 다 같은 popup/popup.html 이고 어디에 떴는지는 popup/mode.js 가 가린다.
  * manifest 에는 default_popup 을 두지 않는다(아이콘 클릭이 기본으로 팝업을 열지 않게). 워커가 뜰 때마다·설정이 바뀔 때마다 맞춘다:
@@ -1033,6 +1034,28 @@ async function sitesSaveLocal(d) {
   }
   sitesSelfAt = Date.now();
   await chrome.storage.local.set(out);
+}
+/* 깃 공유 가맹점(저장소의 shared/fetch-sites.json — lib/fetch-sites.js gitDoc, 2026-12-02)을 로컬 목록에 합친다: 설치·업데이트(깃 받기 뒤 다시 불러오기 포함)·브라우저 시작·설정 페이지(sitesGitMerge 메시지).
+ * 파일 글이 지난번에 합친 것과 같으면(storage.local.fetchSitesGitSeen) 건너뛴다 — 같은 파일로 내가 지운 가맹점을 묘비가 지난 뒤 되살리지 않게. force 면 다시 */
+async function sitesGitMerge(force) {
+  let text = '';
+  try { const r = await fetch(chrome.runtime.getURL(KRX_SITES.GIT_FILE), { cache: 'no-store' }); if (!r.ok) return { ok: true, none: true }; text = await r.text(); }
+  catch (e) { return { ok: true, none: true }; }
+  const doc = KRX_SITES.parseShared(text);
+  if (!doc) return { ok: false, error: `${KRX_SITES.GIT_FILE} 을 읽지 못했습니다(가맹점 파일 모양이 아님)` };
+  const seen = `${text.length}:${Array.from(text).reduce((h, c) => ((h * 31 + c.codePointAt(0)) >>> 0), 7).toString(36)}`;   // 파일 글의 지문
+  if (!force && (await chrome.storage.local.get(KRX_SITES.GIT_SEEN))[KRX_SITES.GIT_SEEN] === seen) return { ok: true, same: true, count: doc.sites.length };
+  const who = String(((await chrome.storage.local.get('rndUser')).rndUser || {}).userNm || '');
+  const l0 = await sitesLoadLocal();
+  let r = KRX_SITES.mergeGit({ local: l0.sites, meta: l0.meta, doc, now: Date.now(), who });
+  if (r.localChanged || r.metaChanged) {
+    const l = await sitesLoadLocal();   // 저장 직전의 지금 목록으로 다시
+    r = KRX_SITES.mergeGit({ local: l.sites, meta: l.meta, doc, now: Date.now(), who });
+    if (r.localChanged || r.metaChanged) await sitesSaveLocal(r.localChanged ? { sites: r.sites, meta: r.meta } : { meta: r.meta });
+  }
+  await chrome.storage.local.set({ [KRX_SITES.GIT_SEEN]: seen });
+  if (r.added || r.updated) console.log(`깃 공유 가맹점 합침: 새로 ${r.added} · 고침 ${r.updated}`);
+  return { ok: true, count: doc.sites.length, added: r.added, updated: r.updated };
 }
 /* 가맹점을 공유할 과제 (2026-10-22 사용자 "이거 과제별로 공유할 수 있게 해줘야지") — 설정 sitesScope 'pick' 이면 고른 과제(참여가 끝난 과제도 고른 대로), 'all' 이면 참여 과제(projectList) 모두 */
 const sitesTargetPrjNos = (p, all) => KRX_SETTINGS.sitesPick(p) || Array.from(new Set((all || []).map(String).filter(Boolean)));
@@ -1686,7 +1709,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'prepFile': { const f = await KRX_PREP_STORE.fileB64(String(msg.id || '')); return f ? Object.assign({ ok: true }, f) : { ok: false, error: '파일이 없습니다 (지워졌거나 다른 브라우저에 저장됨)' }; }   // popup/file.html 이 보여 줄 파일 하나
       case 'prepFileOpen': await chrome.tabs.create({ url: chrome.runtime.getURL(`popup/file.html#${encodeURIComponent(String(msg.id || ''))}`) }); return { ok: true };   // 파일 칩 이름 클릭 → 새 탭에서 보기 (eClass 패널·사이드 패널·팝업 모두 여기로)
       case 'teamsProbe': return await KRX_TEAMS.probe(msg.url || ((await KRX_SETTINGS.load()).teams || {}).mcpUrl, !!msg.force);   // 팀즈 MCP 연결 확인 — 설정 페이지 · 참여연구원 변경 탭. 결과는 storage.local.teamsStatus
-      case 'gitCheck': return await gitCheck(!!msg.force);     // 패널 제목 줄 업데이트 단추(lib/gitsync.js): GitHub 새 커밋 다시 확인 (force 면 서버가 받아 오기부터) → storage.local.gitStatus (2026-10-23)
+      case 'sitesGitMerge': return await sitesGitMerge(!!msg.force);   // 설정 › 자주 사용 가맹점: 저장소의 shared/fetch-sites.json(깃 공유 가맹점)을 로컬 목록에 합침 (2026-12-02)
+      case 'gitCheck': return await gitCheck(!!msg.force);    // 패널 제목 줄 업데이트 단추(lib/gitsync.js): GitHub 새 커밋 다시 확인 (force 면 서버가 받아 오기부터) → storage.local.gitStatus (2026-10-23)
       case 'gitPull': return await gitPull();                   // 받기(Help 서버 POST /git/pull, git pull --ff-only) → gitStatus(받기 완료 ✓ — 확장 파일이 바뀌었으면 reload 표시와 함께) · 서버 파일이 바뀌어 서버가 스스로 다시 뜨면 몇 초 뒤 LLM 연결을 다시 확인
       case 'helpStart': return await helpStart(msg.cmd, msg.force);   // cmd 'restart' = 설정 페이지 [서버 다시 띄우기]               // 제목 줄 [서버 실행] — 네이티브 호스트(native/host.js)로 Help 서버를 창 없이 띄우고 연결 다시 확인 (2026-11-27)
       case 'gitReload': setTimeout(() => chrome.runtime.reload(), 150); return { ok: true };   // 받은 것을 바로 반영 — 받기 완료(✓) 단추·확장 새로고침을 눌렀을 때 (받기 뒤에는 저절로도 다시 불러옴 — gitReloadSoon, 2026-11-27; 그 전 2026-10-22 엔 누를 때만)

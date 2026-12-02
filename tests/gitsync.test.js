@@ -117,6 +117,32 @@ test('서버: git 의 말 → 할 일', () => {
 });
 
 /* ---------- 확장 쪽 (lib/gitsync.js) — 가짜 chrome·fetch ---------- */
+/* 깃 공유 파일(설정 › 자주 사용 가맹점 [깃에 공유] — POST /git/share-sites, 2026-12-02): 그 파일만 커밋해 올리고, 같으면 아무것도, 뒤졌으면 거절, 전부터 올리지 않은 커밋이 있으면 커밋만 */
+test('서버(깃 공유): 공유 파일을 쓰고 그 파일만 커밋해 올린다 — 스테이징해 둔 다른 파일은 넣지 않음, 같은 글이면 same', async () => {
+  sh(here, 'pull', '-q', '--ff-only');
+  write(here, 'lib/other.js', 'staged\n'); sh(here, 'add', 'lib/other.js');
+  const r = await G.gitShareFile({ rel: 'shared/fetch-sites.json', text: '{"a":1}\n', message: '가맹점 공유', git, root: here });
+  assert.deepStrictEqual([r.ok, r.pushed, !!r.committed], [true, true, true], JSON.stringify(r));
+  assert.strictEqual(sh(here, 'show', '--name-only', '--format=%s', 'HEAD'), '가맹점 공유\n\nshared/fetch-sites.json');
+  assert.ok(sh(here, 'diff', '--cached', '--name-only').includes('lib/other.js'), '스테이징한 다른 파일은 그대로');
+  sh(here, 'reset', '-q', 'lib/other.js'); fs.unlinkSync(path.join(here, 'lib/other.js'));
+  sh(there, 'pull', '-q', '--ff-only');
+  assert.strictEqual(fs.readFileSync(path.join(there, 'shared/fetch-sites.json'), 'utf8'), '{"a":1}\n');
+  const again = await G.gitShareFile({ rel: 'shared/fetch-sites.json', text: '{"a":1}\n', git, root: here });
+  assert.deepStrictEqual(again, { ok: true, same: true });
+});
+test('서버(깃 공유): 경로는 shared/*.json 만, 뒤졌으면 쓰지 않고, 전부터 올리지 않은 커밋이 있으면 커밋만 한다', async () => {
+  assert.strictEqual((await G.gitShareFile({ rel: 'lib/render.js', text: 'x', git, root: here })).ok, false);
+  commit(there, 'README.md', '# 뒤짐\n', '다른 PC'); sh(there, 'push', '-q');
+  const behind = await G.gitShareFile({ rel: 'shared/fetch-sites.json', text: '{"a":2}\n', git, root: here });
+  assert.ok(!behind.ok && /먼저 받은 뒤/.test(behind.error), JSON.stringify(behind));
+  assert.strictEqual(fs.readFileSync(path.join(here, 'shared/fetch-sites.json'), 'utf8'), '{"a":1}\n');
+  sh(here, 'pull', '-q', '--ff-only');
+  commit(here, 'lib/mine.js', 'x\n', '아직 안 올린 커밋');
+  const ahead = await G.gitShareFile({ rel: 'shared/fetch-sites.json', text: '{"a":3}\n', git, root: here });
+  assert.deepStrictEqual([ahead.ok, ahead.pushed, !!ahead.committed], [true, false, true]); assert.ok(/올리지 않은 커밋이 1개/.test(ahead.why), ahead.why);
+});
+
 let store = {}, sets = 0, listeners = [];
 globalThis.chrome = { storage: {
   local: {

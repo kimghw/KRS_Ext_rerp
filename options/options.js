@@ -937,6 +937,26 @@
     try { await navigator.clipboard.writeText(r.text); setStatus('fetchStatus', `fetch-site 스킬(${r.path || SITES.SKILL})을 복사했습니다 — 다른 저장소의 .claude/skills/fetch-site/SKILL.md 로 붙여 넣으면 거기서도 /fetch-site`); }
     catch (e) { setStatus('fetchStatus', `복사하지 못했습니다: ${e.message}`, true); }
   });
+  /* [깃에 공유] (2026-12-02 사용자 "깃에 개인정보 빼고 이것도 공유할 수 있게"): 저장된 목록으로 shared/fetch-sites.json 을 만들어(lib/fetch-sites.js gitText — 아이디·비밀번호·로그인해 둔 Chrome·
+   * 마지막 결과·개선점·고친 사람 이름은 뺌) Help 서버 POST /git/share-sites 가 그 파일만 커밋·푸시한다. 다른 PC 는 깃 받기 → 확장 다시 불러오기 때 저절로 합친다(background.js sitesGitMerge) */
+  $('btnFetchGit').addEventListener('click', async () => {
+    if (fetchDirty) { setStatus('fetchStatus', '고친 것을 먼저 저장하세요 — 저장된 목록을 올립니다', true); return; }
+    const sites = await SITES.load();
+    if (!sites.length) { setStatus('fetchStatus', '올릴 가맹점이 없습니다', true); return; }
+    if (!confirm(`자주 사용 가맹점 ${sites.length}곳(${sites.map((s) => s.label || s.match).join(', ')})을 저장소의 ${SITES.GIT_FILE} 로 커밋해 GitHub 에 올립니다.\n\n올리는 것: 이름 · 가맹점 글자 · 사이트 주소 · 종류 · 필요 서류 · 찾는 곳 메모 · 기억한 찾는 방법\n빼는 것: 아이디 · 비밀번호 · 로그인해 둔 Chrome · 마지막 결과 · 개선점 · 고친 사람 이름\n\n찾는 곳 메모·기억한 찾는 방법에 개인 정보가 없는지 확인하셨나요?`)) return;
+    const b = $('btnFetchGit'); b.disabled = true; setStatus('fetchStatus', 'GitHub 에 올리는 중…');
+    let r;
+    try {
+      const res = await fetch(helpBase() + '/git/share-sites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: SITES.gitText(sites) }) });
+      r = await res.json().catch(() => null);
+      if (res.status === 404 && (!r || !r.kind)) r = { ok: false, error: 'Help 서버가 이전 버전입니다 — 패널 제목 줄 B(또는 설정 › LLM 설정 › 서버 다시 띄우기)로 서버를 다시 띄운 뒤 다시 누르세요' };
+    } catch (e) { r = { ok: false, error: `Help 서버에 연결할 수 없습니다 (${helpBase()}) — 패널 제목 줄 B 로 서버를 띄우세요` }; }
+    b.disabled = false;
+    if (!r || !r.ok) return setStatus('fetchStatus', `깃 공유 실패: ${(r && r.error) || '응답 없음'}`, true);
+    if (r.same) return setStatus('fetchStatus', `깃 공유: ${SITES.GIT_FILE} 가 이미 같습니다 (${r.count}곳)`);
+    setStatus('fetchStatus', r.pushed ? `깃 공유: ${r.count}곳을 커밋 ${r.committed} 로 GitHub 에 올렸습니다 — 다른 PC 는 git 아이콘으로 받으면 목록에 합쳐집니다` : `깃 공유: 커밋 ${r.committed} — ${r.why || '올리지 못했습니다'}`, !r.pushed);
+  });
+  chrome.runtime.sendMessage({ type: 'sitesGitMerge' }).catch(() => {});   // 깃 공유 가맹점(shared/fetch-sites.json)을 목록에 합침 — 바뀌면 storage.onChanged 로 다시 그림
   /* 찾는 방법 익히기가 끝나 howto: 줄을 받음 → 그 가맹점의 기억한 찾는 방법 칸에 (저장은 사용자). 채워졌으면 true */
   function applyHowto(siteId, label, howto) {
     const s = fetchList.find((x) => siteId ? x.id === siteId : label && (x.label || x.match) === label);
