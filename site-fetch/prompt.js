@@ -88,7 +88,7 @@ const MAIL = { gmail: { label: 'Gmail', url: 'https://mail.google.com/mail/u/0/'
 function mailQuery(input) {
   const { site, tx } = input;
   const words = new Set();
-  const add = (w) => { w = String(w || '').replace(/[^0-9A-Za-z가-힣]+/g, ' ').trim().split(/\s+/)[0] || ''; if (w.length >= 2 && !/^(www|com|net|co|kr|https?)$/i.test(w)) words.add(w.toLowerCase()); };
+  const add = (w) => { w = String(w || '').normalize('NFKC').replace(/[^0-9A-Za-z가-힣]+/g, ' ').trim().split(/\s+/)[0] || ''; if (w.length >= 2 && !/^(www|com|net|co|kr|https?)$/i.test(w)) words.add(w.toLowerCase()); };   // NFKC: 카드 내역의 가맹점 이름은 전각(ＡＮＴＨＲＯＰＩＣ＊ …)으로 온다 — 그대로면 검색어에서 빠짐(2026-12-03 실측)
   add(site.label);
   add(String(site.host || '').replace(/^www\./, '').split('.')[0]);
   add(String(tx.shop || '').replace(/[*＊].*$/, ''));
