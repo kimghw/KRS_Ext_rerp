@@ -138,6 +138,17 @@ test('preview: 설정 페이지의 결재 차례 글', () => {
   assert.strictEqual(A.preview('노길태 → 홍길동(공람)', '윤세웅', '', [P, { t: 'team' }, { t: 'lead' }, J]), '앞사람 → 노길태 → 윤세웅 → 조주희 → 홍길동(공람)');
 });
 
+/* 설정 페이지 위임전결 칸의 번호 배지 (2026-12-02 사용자 "숫자로 순서대로") — 칸마다 올라가는 사람, preview 와 같은 셈 */
+test('steps: 본인인 과제책임자·중복은 빠지고 번호는 실제 차례대로, 팀장 결재선이 둘이면 두 사람', () => {
+  const H = { t: 'user', id: 'H1', name: '장화섭' }, S = { t: 'user', id: 'S1', name: '손정미' };
+  const order = [J, { t: 'lead' }, { t: 'team' }, H, S];
+  const r = A.steps('노길태', '김거화', '김거화', order);
+  assert.deepStrictEqual(r.steps.map((p) => [p.names.join(','), p.skip]), [['조주희', ''], ['', 'self'], ['노길태', ''], ['장화섭', ''], ['손정미', '']]);
+  assert.strictEqual(r.steps.flatMap((p) => p.names).join(' → '), A.preview('노길태', '김거화', '김거화', order).replace(' (본인이 과제책임자)', ''));
+  const d = A.steps('노길태 → 윤세웅', '윤세웅', '', [{ t: 'team' }, { t: 'lead' }, { t: 'user', id: 'N1', name: '노길태' }]);
+  assert.deepStrictEqual(d.steps.map((p) => [p.names.length, p.skip]), [[2, ''], [0, 'dup'], [0, 'dup']], '책임자가 결재선에 있음 · 더한 사람이 결재선과 중복');
+});
+
 /* 약칭 결재선 자동 생성 (2026-12-02 사용자 "결재선 자동 생성하도록 해줘" · "결재선 이름과 약칭이 동일하면 그 결재선으로 … 기존에 저장된게 있을 수 있으니깐") */
 test('genPlan: 약칭 이름 결재선이 있으면 만들지 않음, 없으면 바탕 = 고른 결재선 → 기본 → 약칭 이름이 아닌 첫 결재선', () => {
   const opts = [{ key: '0', name: '최근결재선' }, { key: '1', name: 'SSCB' }, { key: '2', name: 'HER' }, { key: '3', name: '본부장 전결' }];
