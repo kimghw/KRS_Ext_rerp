@@ -1,4 +1,4 @@
-/* lib/rnd-api.js collect() — 카드 미청구 목록에서 취소쌍(같은 카드·일시·금액의 승인 + 승인취소)은 빼고, 짝 없는 승인취소(마이너스)는 남긴다.
+/* lib/rnd-api.js collect() — 카드 미청구 목록에서 취소쌍(같은 카드·일시·금액의 승인 + 승인취소)도, 짝 없는 승인취소(마이너스)도 뺀다 (2026-12-03 사용자 "사용액이 -(마이너스) 인건 아에 안보이게").
  * 사용일자 조회 시작은 기본 3개월 전 (2026-11-26 사용자 "카드 취소된 경우는 더이상 표기되지 않아도 될거 같은데 그리고 3개월 지난 것은 안보이게").
  * 가짜 chrome.storage · 가짜 fetch(R&D ERP .jct 규약)로 collect() 를 끝까지 돌린다. 네트워크 없음. 실행: node tests/rnd-api-cancel.test.js */
 globalThis.self = globalThis;
@@ -42,7 +42,7 @@ const settingsOf = (over) => Object.assign({}, KRX_SETTINGS.DEFAULTS, {
 }, over || {});
 
 (async () => {
-  await test('취소쌍(승인 + 같은 일시·금액의 승인취소)은 목록·건수·카드별 묶음에서 빠지고, 짝 없는 승인취소는 남는다', async () => {
+  await test('취소쌍(승인 + 같은 일시·금액의 승인취소)도 짝 없는 승인취소(마이너스)도 목록·건수·카드별 묶음에서 빠진다', async () => {
     calls.length = 0;
     const A = '2026-0101-01', B = '2026-0102-01';
     globalThis.fetch = fakeFetch({
@@ -50,7 +50,7 @@ const settingsOf = (over) => Object.assign({}, KRX_SETTINGS.DEFAULTS, {
       rtask_0008_t05_01_r001: (input) => ({ REC: {
         [A]: [
           tx(A, '1111222200465842', '20261119', '145908', '네이버파이낸셜', 52870, '19202710'),
-          tx(A, '1111222200465842', '20260916', '132039', '네이버파이낸셜', -89200, '11001410'),   // 짝 없는 승인취소 — 남김
+          tx(A, '1111222200465842', '20260916', '132039', '네이버파이낸셜', -89200, '11001410'),   // 짝 없는 승인취소 — 이것도 뺌
           tx(A, '1111222200465842', '20260828', '000000', 'OPENAI', 277666, '00200520')
         ],
         [B]: [
@@ -63,15 +63,16 @@ const settingsOf = (over) => Object.assign({}, KRX_SETTINGS.DEFAULTS, {
     const out = await API.collect(settingsOf());
     assert.strictEqual(out.error, null); assert.strictEqual(out.loginRequired, false);
     const pa = out.projects.find((p) => p.prjNo === A), pb = out.projects.find((p) => p.prjNo === B);
-    assert.deepStrictEqual(pa.cards.map((c) => c.amount), [52870, -89200, 277666], '짝 없는 승인취소는 남음');
-    assert.deepStrictEqual([pa.count, pa.amount], [3, 52870 - 89200 + 277666]);
+    assert.deepStrictEqual(pa.cards.map((c) => c.amount), [52870, 277666], '짝 없는 승인취소(마이너스)도 빠짐');
+    assert.deepStrictEqual([pa.count, pa.amount], [2, 52870 + 277666]);
+    assert.strictEqual(out.negHidden, 1, '머리글의 "마이너스 N건 숨김"');
     assert.deepStrictEqual(pb.cards.map((c) => c.amount), [309446], '취소쌍 둘 다 빠짐');
     assert.deepStrictEqual([pb.count, pb.amount], [1, 309446]);
     assert.ok(out.projects.every((p) => p.cards.every((c) => !c.cancel && !c.cancelled)), '남은 행에 취소 표시 없음');
     assert.strictEqual(out.cancelPairs, 1, '머리글의 "취소된 거래 N건 숨김"');
-    assert.deepStrictEqual([out.totalCount, out.sumCount], [4, 4]);
-    assert.strictEqual(out.totalAmount, 52870 - 89200 + 277666 + 309446);
-    assert.deepStrictEqual(out.cards.map((c) => [c.digits.slice(-8), c.count]).sort(), [['00465842', 3], ['00486996', 1]], '카드별 보기도 같은 건수');
+    assert.deepStrictEqual([out.totalCount, out.sumCount], [3, 3]);
+    assert.strictEqual(out.totalAmount, 52870 + 277666 + 309446);
+    assert.deepStrictEqual(out.cards.map((c) => [c.digits.slice(-8), c.count]).sort(), [['00465842', 2], ['00486996', 1]], '카드별 보기도 같은 건수');
     assert.strictEqual(pb.unbilledOwnCount, 1);
   });
 
