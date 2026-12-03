@@ -53,6 +53,7 @@ const P = require('../site-fetch/prompt');
     const g = P.clean(Object.assign({ mail: 'gmail' }, base));
     assert.strictEqual(P.mailQuery(g), '{claude anthropic} after:2026/11/25 before:2026/12/2');
     assert.ok(P.mailStart(g).startsWith('https://mail.google.com/mail/u/0/#search/%7Bclaude%20anthropic%7D'));
+    assert.strictEqual(P.mailQuery(P.clean(Object.assign({ mail: 'gmail' }, base, { tx: Object.assign({}, base.tx, { shop: 'ＡＮＴＨＲＯＰＩＣ＊ ＣＬＡＵＤＥ ＳＵ' }) }))), '{claude anthropic} after:2026/11/25 before:2026/12/2', '카드 내역의 전각 가맹점 이름도 검색어에');
     assert.ok(/메일에서 먼저 찾기 \(Gmail\)/.test(P.build(g).prompt) && /맞는 메일만 열고/.test(P.build(g).prompt));
     assert.strictEqual(P.mailStart(P.clean(Object.assign({ mail: 'outlook' }, base))), 'https://outlook.office.com/mail/');
     const s = P.clean(base);
