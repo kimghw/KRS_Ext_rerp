@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import http from 'node:http';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const STATE = path.join(DIR, 'state.json');
@@ -48,8 +49,31 @@ const state = readJson(STATE, null);
  * 탭마다 제 창(newWindow)을 열어 Target.activateTarget(사용자 창의 포커스를 뺏음) 없이도 그 탭이 제 창의 앞 탭이라 화면 사진이 된다. 사용자가 봐야 할 때(waitfor · end keep)만 showWindow 로 화면 안에 */
 const OFF = { left: 20000, top: 20000 }, WIN = { width: 1280, height: 900 };
 const hidden = () => !!(state && state.hidden);
+/* 평소 브라우저의 탭에서 찾기(state.reuse — 2026-12-02 사용자 "현재 열린 웹에서 찾아오기" · "탭없어도 탭 열어서"): 화면 밖 새 창 대신 사용자 창의 탭(앞으로)에서. 그 사이트 탭이 이미 있으면(state.borrowed = { id, url }) open 이 그 탭을 이 작업의 첫 탭으로 삼는다.
+ * 그 탭은 사용자 것이라 닫지 않고(close·end), 끝나면 처음 주소로 되돌린다. 그때 이미 있던 다른 탭(state.pre)은 그 탭이 연 것이라도 이 작업 것으로 치지 않는다 */
+const isBorrowed = (id) => !!(state && state.borrowed && id && state.borrowed.id === id);
+const bareHost = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } };
+/* 사이트 주소와 같은 사이트의 탭인지: 호스트가 같으면 2, 한쪽이 다른 쪽의 하위 도메인이면 1, 아니면 0 */
+export function hostScore(tabUrl, siteUrl) {
+  const a = bareHost(tabUrl), b = bareHost(siteUrl);
+  if (!a || !b) return 0;
+  if (a === b) return 2;
+  return a.endsWith('.' + b) || b.endsWith('.' + a) ? 1 : 0;
+}
+/* 빌려 쓸 탭 고르기: http(s) 이고 막힌 곳이 아니며 같은 사이트인 것 — 호스트가 같은 것, 그중 주소가 사이트 주소로 시작하는 것을 먼저. 없으면 null */
+export function pickTab(list, siteUrl, isBlocked) {
+  let best = null, bestScore = 0;
+  for (const t of list || []) {
+    if (!t || t.type !== 'page' || !/^https?:/i.test(t.url || '') || (isBlocked && isBlocked(t.url))) continue;
+    const h = hostScore(t.url, siteUrl);
+    if (!h) continue;
+    const sc = h * 2 + (String(t.url).startsWith(String(siteUrl).replace(/[#?].*$/, '')) ? 1 : 0);
+    if (sc > bestScore) { best = t; bestScore = sc; }
+  }
+  return best;
+}
 async function newTarget(url, background) {
-  const p = hidden() ? Object.assign({ url, newWindow: true, background: true }, WIN, OFF) : { url, newWindow: !!state.external && !state.tabs.length, background: !!background };
+  const p = hidden() ? Object.assign({ url, newWindow: true, background: true }, WIN, OFF) : { url, newWindow: !!state.external && !state.tabs.length && !state.reuse, background: !!background };   // reuse: 평소 브라우저의 창에 탭으로
   const { targetId } = await C.send('Target.createTarget', p);
   return targetId;
 }
@@ -62,9 +86,12 @@ async function showWindow(targetId) {   // 화면 밖·최소화된 창을 화�
     await C.send('Target.activateTarget', { targetId });
   } catch (e) {}
 }
-if (!state || !state.cdp) { console.log('오류: 작업 상태(state.json)가 없습니다 — site-fetch 가 만든 작업 폴더에서만 씁니다'); process.exit(1); }
-state.tabs = Array.isArray(state.tabs) ? state.tabs : [];
-state.refFrame = state.refFrame && typeof state.refFrame === 'object' ? state.refFrame : {};
+const DIRECT = (() => { if (!process.argv[1]) return false; let a = path.resolve(process.argv[1]), b = fileURLToPath(import.meta.url); try { a = fs.realpathSync(a); b = fs.realpathSync(b); } catch (e) {} return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b; })();   // node cdp.mjs … 로 돌 때만 명령을 실행 (테스트가 import 해 pickTab 등을 볼 때는 아님)
+if (DIRECT && (!state || !(state.cdp || state.relay))) { console.log('오류: 작업 상태(state.json)가 없습니다 — site-fetch 가 만든 작업 폴더에서만 씁니다'); process.exit(1); }
+if (state) {
+  state.tabs = Array.isArray(state.tabs) ? state.tabs : [];
+  state.refFrame = state.refFrame && typeof state.refFrame === 'object' ? state.refFrame : {};
+}
 const saveState = () => fs.writeFileSync(STATE, JSON.stringify(state, null, 1));
 let secret = null;
 function getSecret() {
@@ -91,7 +118,50 @@ function checkUrl(u) {
 const blockedUrl = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) && BLOCK_HOST.test(x.hostname); } catch (e) { return false; } };
 
 /* ---------- CDP (브라우저 엔드포인트 하나 + flatten 세션) ---------- */
+/* 확장 중계(state.relay = { url, id, token } — 2026-12-02 사용자 "cdp 쓰지 말고"): 디버그 포트 대신 Help 서버를 거쳐 확장(lib/fetch-relay.js)의 chrome.debugger 로.
+ * 같은 send/on 모양 — 탭 세션은 확장이 정한 이름(S<탭>), Target.*·Browser.* 는 확장이 chrome.tabs·windows·downloads 로 흉내 낸다. 이벤트는 GET /fetch/relay/events 를 돌며 받는다 */
+/* 중계 요청: node:http (연결 유지 없음 — fetch 는 끝낼 때 Windows 에서 libuv assert 로 죽는 일이 있어서) → JSON. live 에 넣어 두면 close 때 끊음 */
+const live = new Set();
+function httpJson(method, url, body, ms) {
+  return new Promise((resolve, reject) => {
+    const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
+    const req = http.request(url, { method, agent: false, headers: data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {} }, (res) => {
+      const c = []; res.on('data', (d) => c.push(d)); res.on('end', () => { live.delete(req); try { resolve(JSON.parse(Buffer.concat(c).toString('utf8'))); } catch (e) { reject(new Error(`응답이 JSON 이 아닙니다 (${res.statusCode})`)); } });
+    });
+    live.add(req);
+    req.setTimeout(ms, () => req.destroy(new Error('시간 초과')));
+    req.on('error', (e) => { live.delete(req); reject(e); });
+    req.end(data || undefined);
+  });
+}
+async function connectRelay() {
+  const R = state.relay, base = String(R.url).replace(/\/+$/, '');
+  const q = `id=${encodeURIComponent(R.id)}&token=${encodeURIComponent(R.token)}`;
+  const listeners = [];
+  let closed = false, since = -1;
+  try { since = (await httpJson('GET', `${base}/fetch/relay/events?${q}&since=-1`, undefined, 5000)).next || 0; }
+  catch (e) { die(`Help 서버(${base})의 중계에 연결할 수 없습니다`); }
+  (async () => {   // 이벤트 받기 (close 하면 끝남)
+    while (!closed) {
+      let j = null;
+      try { j = await httpJson('GET', `${base}/fetch/relay/events?${q}&since=${since}`, undefined, 8000); } catch (e) { if (!closed) await sleep(300); continue; }
+      if (!j || !j.ok) { await sleep(500); continue; }
+      since = j.next;
+      for (const m of j.events || []) for (const l of listeners.slice()) if (l.method === m.method && (!l.session || l.session === m.sessionId)) { try { l.fn(m.params || {}, m.sessionId); } catch (e) {} }
+    }
+  })();
+  const send = async (method, params = {}, sessionId, ms = 20000) => {
+    let j;
+    try { j = await httpJson('POST', `${base}/fetch/relay/call`, { id: R.id, token: R.token, method, params, sessionId: sessionId || '', ms }, ms + 20000); }
+    catch (e) { throw new Error(`${method} 응답 없음 — 확장 중계가 끊겼습니다`); }
+    if (!j || !j.ok) throw new Error((j && j.error) || `${method} 실패`);
+    return j.result || {};
+  };
+  const on = (method, fn, session) => { const l = { method, fn, session }; listeners.push(l); return () => { const i = listeners.indexOf(l); if (i >= 0) listeners.splice(i, 1); }; };
+  return { send, on, close: () => { closed = true; for (const r of live) { try { r.destroy(); } catch (e) {} } live.clear(); }, relay: true };
+}
 async function connect() {
+  if (state.relay) return connectRelay();
   let ver;
   try { ver = await (await fetch(`${state.cdp}/json/version`, { signal: AbortSignal.timeout(5000) })).json(); }
   catch (e) { die(`브라우저(${state.cdp})에 연결할 수 없습니다 — 작업용 Chrome 창이 닫혔을 수 있습니다`); }
@@ -123,7 +193,7 @@ async function myTabs(adoptSince) {
   state.tabs = state.tabs.filter((id) => { const ok = ids.has(id); if (!ok) changed = true; return ok; });
   for (const t of all) {
     if (state.tabs.includes(t.targetId)) continue;
-    const mine = (t.openerId && state.tabs.includes(t.openerId)) || (adoptSince && !state.external && !adoptSince.has(t.targetId));
+    const mine = (t.openerId && state.tabs.includes(t.openerId) && !(state.pre || []).includes(t.targetId)) || (adoptSince && !state.external && !adoptSince.has(t.targetId));   // 빌린 탭이 작업 전에 열어 둔 탭(pre)은 사용자 것
     if (mine) { state.tabs.push(t.targetId); changed = true; }
   }
   if (!state.tabs.includes(state.cur)) { state.cur = state.tabs[state.tabs.length - 1] || ''; changed = true; }
@@ -142,7 +212,7 @@ async function attach(targetId) {
     if (p.type === 'alert' || p.type === 'beforeunload') C.send('Page.handleJavaScriptDialog', { accept: true }, S).catch(() => {});
   }, S);
   await C.send('Page.enable', {}, S).catch(() => {});
-  if (hidden()) await C.send('Emulation.setFocusEmulationEnabled', { enabled: true }, S).catch(() => {});   // 화면 밖 창도 페이지가 포커스를 가진 것처럼 (document.hasFocus · focus 이벤트 — 입력칸 스크립트가 포커스를 보는 사이트)
+  if (hidden() || isBorrowed(targetId)) await C.send('Emulation.setFocusEmulationEnabled', { enabled: true }, S).catch(() => {});   // 화면 밖 창도 페이지가 포커스를 가진 것처럼 (document.hasFocus · focus 이벤트 — 입력칸 스크립트가 포커스를 보는 사이트)
   // 다른 출처 iframe(OOPIF)에 붙기 — 이벤트로 세션이 온다(그 안의 iframe 도 한 단계 더)
   const onAttach = (p) => {
     const ti = p.targetInfo || {};
@@ -401,6 +471,19 @@ async function navigate(url) {
 async function cmdOpen(url) {
   url = checkUrl(url);
   await myTabs();
+  if (state.reuse && state.external && !state.tabs.length && !state.borrowed && url !== 'about:blank') {   // 첫 open: 사용자가 그 사이트를 이미 열어 두었으면 그 탭에서 (로그인된 화면 그대로)
+    const all = await pages();
+    const t = pickTab(all, url, blockedUrl);
+    if (t) {
+      state.borrowed = { id: t.targetId, url: t.url };
+      state.pre = all.map((x) => x.targetId).filter((id) => id !== t.targetId);
+      state.tabs.push(t.targetId); state.cur = t.targetId; saveState();
+      await C.send('Target.activateTarget', { targetId: t.targetId }).catch(() => {});   // 앞으로 (뒤쪽 탭은 화면 사진이 멎음)
+      await attach(t.targetId);
+      if (!String(t.url).startsWith(url)) await navigate(url);   // 요청한 화면(메일 검색 결과 등)으로 — 끝나면 처음 주소로 되돌림(end)
+      return report('열림(열려 있던 탭 사용): ');
+    }
+  }
   const targetId = await newTarget('about:blank', false);
   state.tabs.push(targetId); state.cur = targetId; saveState();
   await attach(targetId);
@@ -552,6 +635,7 @@ async function cmdTab(n) {
 }
 async function cmdCloseTab() {
   const t = await current();
+  if (isBorrowed(t.targetId)) die('사용자가 열어 둔 탭이라 닫지 않습니다 — tab <번호> 로 옮기세요');
   if (state.tabs.length <= 1) die('마지막 탭은 닫지 않습니다');
   await C.send('Target.closeTarget', { targetId: t.targetId });
   state.tabs = state.tabs.filter((x) => x !== t.targetId); state.cur = state.tabs[state.tabs.length - 1]; saveState();
@@ -626,9 +710,9 @@ async function cmdCapture(kind, note) {
 /* 내려받기 지켜보기: trigger() 를 부른 뒤 Browser.downloadWillBegin → completed 를 기다려 out/dl/<guid> 를 서류로 저장 */
 async function viaDownload(kind, trigger, note) {
   fs.mkdirSync(DL, { recursive: true });
-  let begin = null, doneGuid = '', failed = '';
+  let begin = null, doneGuid = '', donePath = '', failed = '';
   C.on('Browser.downloadWillBegin', (p) => { if (!begin) begin = p; });
-  C.on('Browser.downloadProgress', (p) => { if (begin && p.guid === begin.guid) { if (p.state === 'completed') doneGuid = p.guid; else if (p.state === 'canceled') failed = '내려받기가 취소됐습니다'; } });
+  C.on('Browser.downloadProgress', (p) => { if (begin && p.guid === begin.guid) { if (p.state === 'completed') { doneGuid = p.guid; donePath = p.filePath || ''; if (p.suggestedFilename) begin.suggestedFilename = p.suggestedFilename; } else if (p.state === 'canceled') failed = '내려받기가 취소됐습니다'; } });   // filePath: 확장 중계는 사용자 내려받기 폴더에 받음 (옮겨 담고 지움)
   await C.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: DL, eventsEnabled: true });
   let page = '';
   try { page = await evaluate(() => location.href, null, 3000); } catch (e) {}
@@ -639,13 +723,14 @@ async function viaDownload(kind, trigger, note) {
     while (!doneGuid && !failed && Date.now() - t0 < 90000) { await sleep(300); if (!begin && Date.now() - t0 > 30000) break; }   // 서버가 PDF 를 만든 뒤 내려받기가 시작되는 사이트(Azure 인보이스 등)가 있어 시작은 30초까지 기다림
     if (!begin) return false;
     if (failed || !doneGuid) die(failed || '내려받기가 90초 안에 끝나지 않았습니다');
-    const src = path.join(DL, begin.guid);
+    const src = donePath || path.join(DL, begin.guid);
+    const drop = async () => { if (donePath) await C.send('Relay.removeDownload', { guid: begin.guid }).catch(() => {}); else { try { fs.unlinkSync(src); } catch (e) {} } };
     if (!fs.existsSync(src)) die('받은 파일을 찾지 못했습니다');
     const name = String(begin.suggestedFilename || 'download');
     const ext = ((/\.([a-z0-9]{2,5})$/i.exec(name) || [])[1] || 'bin').toLowerCase();
-    if (BAD_EXT.test(ext)) { try { fs.unlinkSync(src); } catch (e) {} die(`첨부할 수 없는 파일 종류입니다: ${name}`); }
+    if (BAD_EXT.test(ext)) { await drop(); die(`첨부할 수 없는 파일 종류입니다: ${name}`); }
     const x = record(kind, fs.readFileSync(src), ext === 'jpeg' ? 'jpg' : ext, { how: 'download', url: /^blob:/i.test(begin.url) ? page : begin.url, page, title: name, base: name, note });   // blob: 주소(인프런 수료증 pdf 등)는 다시 열 수 없으니 출처는 그 화면으로
-    try { fs.unlinkSync(src); } catch (e) {}
+    await drop();
     say(`저장: ${x.file} (${kb(x.bytes)}, 받은 파일 ${name})`);
     return true;
   } finally { await C.send('Browser.setDownloadBehavior', { behavior: 'default' }).catch(() => {}); }
@@ -702,9 +787,19 @@ async function cmdEnd(keep) {
   const tabs = await myTabs();
   await C.send('Browser.setDownloadBehavior', { behavior: 'default' }).catch(() => {});
   if (keep) { for (const t of tabs) await showWindow(t.targetId); say(`탭 ${tabs.length}개를 남겨 둠`); return; }   // 남겨 둔 창은 사용자가 로그인·인증을 직접 하게 화면 안으로
-  for (const t of tabs) await C.send('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
+  let back = '';
+  for (const t of tabs) {
+    if (isBorrowed(t.targetId)) {   // 사용자 탭: 닫지 않고, 다른 곳으로 옮겼으면 처음 주소로
+      if (t.url !== state.borrowed.url && /^https?:/i.test(state.borrowed.url)) {
+        try { await attach(t.targetId); await C.send('Page.navigate', { url: state.borrowed.url }, S, 15000); back = ' · 열려 있던 탭은 처음 주소로 되돌림'; } catch (e) { back = ' · 열려 있던 탭은 그대로 둠'; }
+      }
+      continue;
+    }
+    await C.send('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
+  }
+  const closed = tabs.filter((t) => !isBorrowed(t.targetId)).length;
   state.tabs = []; state.cur = ''; saveState();
-  say(`탭 ${tabs.length}개를 닫음`);
+  say(`탭 ${closed}개를 닫음${back}`);
 }
 
 async function main() {
@@ -745,4 +840,4 @@ async function main() {
     }
   } finally { C.close(); }
 }
-main().then(() => process.exit(0), (e) => { say(`오류: ${(e && e.message) || e}`); process.exit(1); });
+if (DIRECT) main().then(() => process.exit(0), (e) => { say(`오류: ${(e && e.message) || e}`); process.exit(1); });

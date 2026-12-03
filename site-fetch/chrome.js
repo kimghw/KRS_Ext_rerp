@@ -23,6 +23,7 @@ const PORT = Number(process.env.KRX_FETCH_PORT || LOCAL.port) || 0;   // 0 = Chr
 const EXTERNAL = String(process.env.KRX_FETCH_CDP || LOCAL.cdp || '').trim().replace(/\/+$/, '');
 const HEADLESS = /^(1|true|yes)$/i.test(String(process.env.KRX_FETCH_HEADLESS || LOCAL.headless || ''));
 const SHOW = /^(1|true|yes)$/i.test(String(process.env.KRX_FETCH_SHOW || LOCAL.show || ''));   // 1 이면 예전처럼 작업 창을 화면에 보이며(지켜볼 때). 기본은 화면 밖에서(cdp.mjs state.hidden — 2026-10-21 "백그라운드에서 작업")
+const REUSE = !/^(0|false|no)$/i.test(String(process.env.KRX_FETCH_REUSE != null ? process.env.KRX_FETCH_REUSE : LOCAL.reuse != null ? LOCAL.reuse : ''));   // 평소 브라우저(external)에서는 화면 밖 창 대신 탭에서 — 그 사이트 탭이 열려 있으면 그 탭 (cdp.mjs cmdOpen, 2026-12-02 사용자 "현재 열린 웹에서 찾아오기" · "탭없어도 탭 열어서"). 0 이면 예전처럼 화면 밖 새 창
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function alive(http) {
@@ -208,4 +209,4 @@ async function ensureBrowser(spec) {
   return launching;
 }
 
-module.exports = { ensureBrowser, anyOther, chromeExe, alive, parseSpec, parseLnkArgs, readLnk, desktopDirs, shortcuts, PROFILE, PORT, EXTERNAL, SHOW };
+module.exports = { ensureBrowser, anyOther, chromeExe, alive, parseSpec, parseLnkArgs, readLnk, desktopDirs, shortcuts, PROFILE, PORT, EXTERNAL, SHOW, REUSE };
