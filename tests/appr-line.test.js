@@ -195,5 +195,66 @@ test('choose: 고른 결재선·기본 결재선이 목록에 없으면 다른 �
   assert.strictEqual(r.src, '');
 });
 
+/* 사람별 칸 (2026-12-03 사용자 "한사람당 하나씩 해줘, 묶지말고" · "삭제하는 기능이 없네") — 바탕 결재선 가(U1) → 나(U2) → 다(U3) */
+const B = (name, off) => (off ? { t: 'base', name, off: true } : { t: 'base', name });
+const K = (list) => list.map((x) => (x.t === 'lead' || x.t === 'team' ? x.t : x.name + (x.off ? '!' : ''))).join(',');
+const LEAD = { id: 'L1', name: '책임자', dept: '센터', deptCd: 'D9' };
+
+test('compose: 사람별 칸이 있으면 과제책임자를 결재자 사이에 넣고, 뺀 사람(off)은 빠지고, 칸 없는 결재자는 팀장 칸(끝)으로', () => {
+  let r = A.compose(base(), ME, LEAD, [B('가'), B('나'), { t: 'lead' }, B('다')]);
+  assert.deepStrictEqual([r.mode, ids(r.rec), ords(r.rec)], ['added', 'U1,U2,L1,U3', '1,2,3,4']);
+  assert.strictEqual(A.check(r.rec).ok, true);
+  r = A.compose(base(), ME, LEAD, [B('가'), { t: 'lead' }, B('나', true), B('다')]);
+  assert.strictEqual(ids(r.rec), 'U1,L1,U3', '뺀 사람은 올리지 않음');
+  r = A.compose(base(), ME, LEAD, [B('다'), { t: 'lead' }, B('없는사람')]);
+  assert.strictEqual(ids(r.rec), 'U3,L1,U1,U2', '칸 없는 가·나는 끝의 팀장 칸, 결재선에 없는 사람별 칸은 무시');
+  assert.strictEqual(ids(A.compose(base(), { id: 'L1', name: '책임자' }, LEAD, [B('나'), { t: 'lead' }, B('가'), B('다')]).rec), 'U2,U1,U3', '본인이 과제책임자면 그 단계 없음');
+});
+
+test('compose: 사람별 칸이 있으면 바탕 결재선에 이미 든 과제책임자·더한 사람도 자기 칸 자리 (확장이 만든 약칭 결재선을 바탕으로 다시 짜도 같은 차례)', () => {
+  const order = [B('가'), J, { t: 'lead' }, B('나'), B('다')];
+  const made = A.compose(base(), ME, LEAD, order);   // 약칭 결재선으로 등록되는 줄
+  assert.deepStrictEqual([ids(made.rec), made.added], ['U1,J1,L1,U2,U3', ['조주희']]);
+  const again = A.compose(A.check(made.rec).rec, ME, LEAD, order);   // 신청 때는 그 약칭 결재선이 바탕
+  assert.deepStrictEqual([again.mode, ids(again.rec), again.added], ['already', 'U1,J1,L1,U2,U3', []]);
+  assert.deepStrictEqual(again.rec[2], made.rec[2], '바탕 결재선의 행 그대로');
+  const moved = A.compose(A.check(made.rec).rec, ME, LEAD, [{ t: 'lead' }, B('가'), B('나'), B('다'), J]);   // 약칭 결재선을 아직 못 고쳤어도 칸 차례대로
+  assert.strictEqual(ids(moved.rec), 'L1,U1,U2,U3,J1');
+});
+
+test('steps · preview: 사람별 칸도 compose 와 같은 셈 — 뺀 사람은 off, 결재선에 없는 칸은 dup', () => {
+  const order = [B('가'), { t: 'lead' }, B('나', true), B('다'), B('없는사람')];
+  const r = A.steps('가 → 나 → 다 → 라(공람)', '책임자', '나본인', order);
+  assert.deepStrictEqual(r.steps.map((p) => [p.names.join(','), p.skip]), [['가', ''], ['책임자', ''], ['', 'off'], ['다', ''], ['', 'dup'], ['', '']]);   // 끝은 orderOf 가 붙인 팀장 칸(나머지 없음)
+  assert.strictEqual(A.preview('가 → 나 → 다 → 라(공람)', '책임자', '나본인', order), '가 → 책임자 → 다 → 라(공람)');
+  assert.strictEqual(A.preview('가 → 책임자 → 나', '책임자', '', [{ t: 'lead' }, B('가'), B('나')]), '책임자 → 가 → 나', '결재선에 든 과제책임자도 칸 자리');
+});
+
+test('expand: 팀장 묶음을 사람별 칸으로 — 묶음 차례는 올라가는 차례가 그대로이게(결재선에 든 과제책임자·더한 사람은 결재선 자리)', () => {
+  assert.strictEqual(K(A.expand([{ t: 'lead' }, { t: 'team' }, J], '가 → 나 → 다 → 라(공람)', '책임자', '나본인')), 'lead,가,나,다,조주희');
+  assert.strictEqual(K(A.expand([{ t: 'team' }, { t: 'lead' }], '가 → 나', '책임자', '')), '가,나,lead');
+  const inLine = A.expand([{ t: 'lead' }, { t: 'team' }, J], '가 → 책임자 → 조주희 → 나', '책임자', '나본인');
+  assert.strictEqual(K(inLine), '가,lead,조주희,나');
+  for (const [team, lead, me, order] of [['가 → 책임자 → 조주희 → 나', '책임자', '나본인', [{ t: 'lead' }, { t: 'team' }, J]], ['가 → 나', '가', '가', [{ t: 'lead' }, { t: 'team' }]], ['가 → 나 → 다', '책임자', '', [P, { t: 'team' }, { t: 'lead' }]]])
+    assert.strictEqual(A.preview(team, lead, me, A.expand(order, team, lead, me)), A.preview(team, lead, me, order), `푼 차례 = 묶음 차례 (${team})`);
+  assert.strictEqual(K(A.expand([{ t: 'lead' }, { t: 'team' }], '가 → 나', '가', '가')), 'lead,가,나', '본인이 과제책임자면 결재선의 본인은 결재자 칸 그대로');
+  assert.strictEqual(K(A.expand([B('나'), { t: 'lead' }, B('가', true), B('옛사람'), { t: 'team' }], '가 → 나 → 다', '책임자', '')), '나,lead,가!,다', '이미 푼 차례: 칸 없는 사람만 팀장 자리에, 결재선에 없는 칸은 버림');
+  assert.strictEqual(K(A.expand([{ t: 'lead' }, { t: 'team' }], '', '책임자', '')), 'lead,team', '결재자 이름을 모르면 그대로');
+  assert.strictEqual(K(A.expand([{ t: 'lead' }, { t: 'team' }], '책임자', '책임자', '')), 'lead,team', '풀 사람이 없으면(결재선이 과제책임자뿐) 그대로');
+});
+
+test('collapse: 묶음으로 나타낼 수 있으면 묶음으로, 사이에 끼웠거나 뺀 사람이 있으면 사람별 칸 그대로 · orderToSave 가 사람별 칸을 간직', () => {
+  const who = '가 → 나 → 다';
+  assert.strictEqual(K(A.collapse([{ t: 'lead' }, B('가'), B('나'), B('다'), J], who, '책임자', '')), 'lead,team,조주희');
+  assert.strictEqual(A.orderToSave(A.collapse([{ t: 'lead' }, B('가'), B('나'), B('다')], who, '책임자', ''), '팀원', []), null, '기본 차례와 같으면 저장 안 함');
+  assert.strictEqual(K(A.collapse([B('가'), B('나'), { t: 'lead' }, B('다')], who, '책임자', '')), '가,나,lead,다');
+  assert.strictEqual(K(A.collapse([{ t: 'lead' }, B('나'), B('가'), B('다')], who, '책임자', '')), 'lead,나,가,다', '결재선과 차례가 다르면 그대로');
+  assert.strictEqual(K(A.collapse([{ t: 'lead' }, B('가'), B('나', true), B('다')], who, '책임자', '')), 'lead,가,나!,다', '뺀 사람이 있으면 그대로');
+  assert.strictEqual(K(A.collapse([B('가'), { t: 'lead' }, B('나')], '가 → 책임자 → 나', '책임자', '')), 'team,lead', '결재선에 든 과제책임자가 결재선 자리면 묶음');
+  assert.strictEqual(K(A.collapse([{ t: 'lead' }, B('가'), B('나')], '가 → 책임자 → 나', '책임자', '')), 'lead,가,나', '결재선 자리에서 옮겼으면 사람별 칸');
+  assert.deepStrictEqual(A.orderToSave([B('가'), { t: 'lead' }, Object.assign({ x: 1 }, B('나', true)), B('다')], '팀원', []), [B('가'), { t: 'lead' }, B('나', true), B('다'), { t: 'team' }]);
+  assert.strictEqual(K(A.orderOf({ order: [B('가'), B('가'), { t: 'base', name: '' }, { t: 'lead' }] }, '')), '가,lead,team', '같은 이름 칸은 하나, 이름 없는 칸은 버림');
+});
+
 console.log(`\n${n - failed}/${n} 통과`);
 if (failed) process.exit(1);
