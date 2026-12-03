@@ -35,9 +35,11 @@
 .krext-btn svg { display: block; width: 14px; height: 14px; }
 .krext-btn-m { font-weight: 700; font-size: 13px; line-height: 1; letter-spacing: .02em; }   /* 사업비 관리 — 글자 M (2026-10-19 사용자 "그냥 M 넣어줘") */
 .krext-btn-ai { font-weight: 700; font-size: 11px; line-height: 1; letter-spacing: .04em; }   /* 제목 줄 B(브릿지) — Help 서버(CLI)가 없을 때만 (lib/render.js llmSetupBtn); API 키로 연결돼 있으면 .krext-on, 아니면 흐림. 누르면 연결 지침 복사 — 잠깐 ✓ (2026-10-23) */
-.krext-btn-ai:not(.krext-on) { opacity: .6; border-style: dashed; }
+.krext-btn-ai:not(.krext-on) { opacity: .6; border-style: dashed; }   /* 2026-12-03 부터 글자 B 대신 서버 그림(lib/render.js SERVER) — 연결됨 켜진 색, 아니면 흐림·점선 */
 .krext-btn.krext-spin svg { animation: krext-spin 1s linear infinite; }
 @keyframes krext-spin { to { transform: rotate(360deg); } }
+.krext-btn-ai.krext-spin svg { animation: krext-blink 1s ease-in-out infinite; }   /* 서버 그림은 돌리지 않고 깜박임 — 띄우는 중 */
+@keyframes krext-blink { 50% { opacity: .3; } }
 .krext-dot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: rgba(255,255,255,.7); vertical-align: 1px; }
 .krext-dot.krext-dot-busy { background: #4d8fe6; animation: krext-pulse 1s ease-in-out infinite; }
 @keyframes krext-pulse { 50% { opacity: .3; } }
