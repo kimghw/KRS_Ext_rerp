@@ -123,6 +123,11 @@
   const DEF = '*';
   const leadInfo = (prjNo, p) => { const l = ((apprList && apprList.leads) || {})[prjNo] || {}; return { name: l.name || (p && p.rspr) || '', duty: l.duty || '' }; };
   const orderFor = (prjNo) => (prjNo === DEF ? AL.orderOf({ order: apprOrderDefault }, '') : AL.orderOf(apprRules[prjNo] || {}, leadInfo(prjNo).duty, apprOrderDefault));
+  /* 사람별 칸 (2026-12-03 사용자 "한사람당 하나씩 해줘, 묶지말고" · "삭제하는 기능이 없네"): 화면은 팀장 묶음을 바탕 결재선의 결재자 한 사람씩으로 풀어 보이고(AL.expand),
+   *   옮기기·빼기·더하기는 그 푼 차례(shownFor)에 하며 저장할 때 묶음으로 나타낼 수 있으면 묶음으로 되돌린다(AL.collapse — saveOrder) */
+  const ctxFor = (prjNo, p) => { const isDef = prjNo === DEF, line = baseFor(prjNo), L = leadInfo(prjNo, p || ((projectList && projectList.projects) || []).find((q) => q.prjNo === prjNo)); return { who: line && !line.missing ? String(line.who || '') : '', lead: isDef ? '과제책임자' : L.name, me: isDef ? '' : myName, duty: L.duty }; };
+  const shownFor = (prjNo, p) => { const c = ctxFor(prjNo, p); return AL.expand(orderFor(prjNo), c.who, c.lead, c.me); };
+  const chainFor = (prjNo, p) => { const c = ctxFor(prjNo, p); return AL.preview(c.who || '팀장', c.lead || '과제책임자', c.me, shownFor(prjNo, p), c.duty); };
   /* 이 과제가 쓸 결재선 { name, who } 와 어디서 정해졌는지 — choose 와 같은 차례 */
   function lineFor(prjNo) {
     const lines = (apprList && apprList.lines) || [];
@@ -134,19 +139,28 @@
     if (apprDefault) return { line: find(apprDefault) || { name: apprDefault, who: '', missing: !!apprList }, src: 'default' };
     return { line: lines[0] || null, src: '' };
   }
+  /* 사람별 칸을 푸는 바탕 결재선 — 보통은 lineFor 그대로. 확장이 만든 약칭 결재선(apprMade)은 차례를 짠 결과물이라(과제책임자·더한 사람이 이미 들어 있음) 그것을 만드는 바탕으로:
+   * 기본 결재선 → 약칭 이름이 아닌 첫 결재선 (lib/appr-line.js genPlan 과 같은 차례 — 백그라운드 apprLineMake 가 이 바탕에 차례를 짜 약칭 결재선을 다시 맞춤) */
+  function baseFor(prjNo) {
+    const { line, src } = lineFor(prjNo);
+    if (src !== 'alias' || !apprMade[nk(line.name)]) return line;
+    const lines = (apprList && apprList.lines) || [], aliases = new Set(Object.values(aliasMap).map(nk));
+    return (apprDefault && lines.find((l) => nk(l.name) === nk(apprDefault))) || lines.find((l) => !aliases.has(nk(l.name))) || line;
+  }
   function apprCell(p) {
     const prjNo = p.prjNo, isDef = prjNo === DEF, rule = isDef ? {} : (apprRules[prjNo] || {});
     const lines = (apprList && apprList.lines) || [];
-    const { line, src } = lineFor(prjNo);
-    const L = leadInfo(prjNo, p), order = orderFor(prjNo);
+    const { line: picked, src } = lineFor(prjNo);
+    const line = baseFor(prjNo);   // 칩을 푸는 바탕 결재선 (확장이 만든 약칭 결재선이면 그 바탕)
+    const L = leadInfo(prjNo, p), stored = orderFor(prjNo), order = shownFor(prjNo, p);   // order = 사람별로 푼 차례 (칩 · 번호 · 옮기기의 자리)
     const teamNames = line ? String(line.who || line.name).split('→').map((x) => x.trim()).filter((x) => x && !/\(.+\)$/.test(x)) : [];
-    const kind = (x) => (x.t === 'user' ? 'user' : x.t);
-    // 번호 = 실제로 올라가는 차례 — 아래 미리 보기(AL.preview)와 같은 셈(AL.steps). 팀장 결재선에 결재자가 둘이면 "2–3"
+    const kind = (x) => (x.t === 'base' ? 'team base' : x.t);   // 바탕 결재선의 결재자 한 사람 — 팀장 칩 빛깔
+    // 번호 = 실제로 올라가는 차례 — 아래 미리 보기(AL.preview)와 같은 셈(AL.steps). 결재자 이름을 몰라 못 푼 팀장 묶음에 결재자가 둘이면 "2–3"
     const plan = AL.steps(line && !line.missing ? (line.who || line.name) : '', isDef ? '과제책임자' : L.name, isDef ? '' : myName, order, L.duty).steps;
     let step = 0;
     const chipHtml = (x, i) => {
       const st = plan[i] && plan[i].x.t === x.t ? plan[i] : { names: [], skip: '' };
-      const skip = st.skip === 'self' ? '본인, 빠짐' : st.skip === 'dup' ? (x.t === 'lead' ? '결재선에 있음' : '중복, 빠짐') : '';
+      const skip = st.skip === 'self' ? '본인, 빠짐' : st.skip === 'off' ? '뺌' : st.skip === 'dup' ? (x.t === 'lead' ? '결재선에 있음' : '중복, 빠짐') : '';
       const n = st.names.length;
       const num = n ? (n > 1 ? `${step + 1}–${step + n}` : String(step + 1)) : '–';
       step += n;
@@ -157,25 +171,26 @@
         body = `<span class="appr-role">과제책임자</span>${who ? `<span class="appr-name">${F.esc(who)}</span>` : ''}${tag}`;
       } else if (x.t === 'team') {
         const who = teamNames.join('·') || '(결재선)';
-        const aliasTag = src === 'alias' && line ? `<span class="appr-src">[${F.esc(line.name)}]</span>` : '';
+        const aliasTag = src === 'alias' && line && line === picked ? `<span class="appr-src">[${F.esc(line.name)}]</span>` : '';
         body = `<span class="appr-role">팀장</span><span class="appr-name">${F.esc(who)}</span>${aliasTag}${tag}`;
       } else {
         body = `<span class="appr-name">${F.esc(x.name)}</span>${tag}`;
       }
-      const tip = x.t === 'user' ? ([x.dept, x.pos].filter(Boolean).join(' · ') || '끌어서 차례 옮기기') : '끌어서 차례 옮기기';
+      const tip = x.t === 'user' ? ([x.dept, x.pos].filter(Boolean).join(' · ') || '끌어서 차례 옮기기') : x.t === 'base' ? `결재선${line ? ` "${line.name}"` : ''}의 결재자 — 끌어서 차례 옮기기` : '끌어서 차례 옮기기';
       return `<div class="appr-chip ${kind(x)}${skip ? ' skip' : ''}" draggable="true" data-appr-ord="${F.esc(prjNo)}" data-i="${i}" title="${F.esc(tip)}">`
         + `<span class="appr-num" aria-label="${skip ? '결재에서 빠짐' : `결재 ${num}번`}">${num}</span>`
         + `<span class="appr-body">${body}</span>`
         + `<span class="appr-acts">`
         + `<button type="button" data-appr-mv="${F.esc(prjNo)}" data-i="${i}" data-d="-1" title="위로" ${i ? '' : 'disabled'}>▲</button>`
         + `<button type="button" data-appr-mv="${F.esc(prjNo)}" data-i="${i}" data-d="1" title="아래로" ${i < order.length - 1 ? '' : 'disabled'}>▼</button>`
-        + (x.t === 'user' ? `<button type="button" class="appr-del" data-appr-del="${F.esc(prjNo)}" data-i="${i}" title="빼기">×</button>` : '')
+        + (x.t === 'base' && x.off ? `<button type="button" class="appr-del" data-appr-on="${F.esc(prjNo)}" data-i="${i}" title="다시 넣기">↺</button>`
+          : x.t === 'user' || x.t === 'base' ? `<button type="button" class="appr-del" data-appr-del="${F.esc(prjNo)}" data-i="${i}" title="${x.t === 'base' ? '이 과제 결재에서 빼기 (R&amp;D ERP 결재선은 그대로)' : '빼기'}">×</button>` : '')
         + `</span></div>`;
     };
-    // 차례 칩 — 세로 목록 + 번호 배지, 끌어 놓기 또는 ▲ ▼ 로 옮기고 더한 사람은 × 로 뺌
+    // 차례 칩 — 세로 목록 + 번호 배지, 한 사람에 한 칩. 끌어 놓기 또는 ▲ ▼ 로 옮기고 × 로 뺌(결재선의 결재자는 ↺ 로 되돌림, 과제책임자는 못 뺌)
     let html = `<div class="appr-order" data-appr-order="${F.esc(prjNo)}">${order.map(chipHtml).join('')}</div>`;
     const chain = line && line.missing ? `결재선 "${line.name}" 이 결재선관리에 없어 신청이 멈춥니다`
-      : line ? AL.preview(line.who || line.name, isDef ? '과제책임자' : L.name, isDef ? '' : myName, order, L.duty) + (isDef ? ' (과제책임자가 소장·원장이면 팀장 뒤)' : !AL.orderToSave(order, L.duty, apprOrderDefault) ? ' · 기본 결재 차례' : '')
+      : line ? AL.preview(line.who || line.name, isDef ? '과제책임자' : L.name, isDef ? '' : myName, order, L.duty) + (isDef ? ' (과제책임자가 소장·원장이면 팀장 뒤)' : !AL.orderToSave(stored, L.duty, apprOrderDefault) ? ' · 기본 결재 차례' : '')
       : (apprList ? '결재선관리에 저장된 결재선이 없습니다' : '');
     if (chain) html += `<div class="appr-chain${line && line.missing ? ' bad' : ''}" title="결의서 신청 때 올라갈 결재 차례 (신청자 다음)">${F.esc(chain)}</div>`;
     // R&D ERP 결재선관리의 약칭 결재선 — 있는지·누가 만들었는지, 없거나 확장이 만든 것이면 [등록]/[다시 맞추기] (2026-12-02 사용자 "왜 결재선 등록하는 기능은 없냐?")
@@ -195,7 +210,7 @@
     html += '<div class="appr-extra">'
       + `<div class="appr-add"><input type="text" data-appr-name="${F.esc(prjNo)}" placeholder="결재자 이름"><button type="button" class="btn sm" data-appr-add="${F.esc(prjNo)}">추가</button></div>`
       + (picks.length ? `<div class="appr-picks">${picks.map((c, i) => `<button type="button" class="btn sm" data-appr-pick="${F.esc(prjNo)}" data-i="${i}">${F.esc(c.name)} · ${F.esc(c.dept || '')} ${F.esc(c.pos || '')}</button>`).join('')}</div>` : '')
-      + (others.length ? `<select data-appr-copy="${F.esc(prjNo)}" title="다른 과제의 결재 차례(과제책임자·팀장·더한 사람)와 결재선을 그대로 가져옴"><option value="">결재라인 사용하기…</option>${others.map((q) => `<option value="${F.esc(q.prjNo)}">${F.esc(q.prjNo === DEF ? '기본 결재 차례' : (aliasMap[q.prjNo] || q.prjNo))} — ${F.esc(AL.preview('팀장', '과제책임자', '', orderFor(q.prjNo), leadInfo(q.prjNo, q).duty))}</option>`).join('')}</select>` : '');
+      + (others.length ? `<select data-appr-copy="${F.esc(prjNo)}" title="다른 과제의 결재 차례(과제책임자·팀장·더한 사람)와 결재선을 그대로 가져옴"><option value="">결재라인 사용하기…</option>${others.map((q) => `<option value="${F.esc(q.prjNo)}">${F.esc(q.prjNo === DEF ? '기본 결재 차례' : (aliasMap[q.prjNo] || q.prjNo))} — ${F.esc(chainFor(q.prjNo, q))}</option>`).join('')}</select>` : '');
     if (!isDef && (lines.length > 1 || rule.line)) {   // 결재선이 하나뿐이면 고를 것이 없어 숨김 (기본 줄은 아래 기본 결재선 select)
       let opts = '<option value="">결재선: 자동 (약칭 → 기본)</option>';
       opts += lines.map((l) => `<option value="${F.esc(l.name)}" ${rule.line && nk(l.name) === nk(rule.line) ? 'selected' : ''}>결재선: ${F.esc(l.name)}</option>`).join('');
@@ -219,16 +234,17 @@
   }
   async function pushPerson(prjNo, x) {
     delete apprPick[prjNo];
-    const order = orderFor(prjNo).filter((y) => !(y.t === 'user' && y.id === x.id));
+    const order = shownFor(prjNo).filter((y) => !(y.t === 'user' && y.id === x.id));
     order.push({ t: 'user', id: x.id, name: x.name, dept: x.dept || '', deptCd: x.deptCd || '', pos: x.pos || '', posCd: x.posCd || '' });
     await saveOrder(prjNo, order);
   }
   /* 차례 저장 — 기본 차례와 같고 더한 사람이 없으면 저장하지 않음(직책을 따라감). 옛 칸(lead · pre · post)은 지움 */
-  async function saveOrder(prjNo, order, extra) {
+  const saveOrder = (prjNo, shown, extra) => { const c = ctxFor(prjNo); return storeOrder(prjNo, AL.collapse(shown, c.who, c.lead, c.me), extra); };   // 화면의 푼 차례 — 묶음으로 나타낼 수 있으면 묶음으로 (이 과제 결재선에 없는 사람별 칸은 버림)
+  async function storeOrder(prjNo, order, extra) {
     if (prjNo === DEF) {   // 기본 결재 차례 — 과제책임자 → 팀장 뿐이면 빈 값(= 직책을 따라가는 기본)
       const keep = AL.orderToSave(order, '', []);
       apprOrderDefault = keep || [];
-      try { const cur = await S.load(); cur.apprOrderDefault = JSON.parse(JSON.stringify(apprOrderDefault)); await S.save(cur); renderProjects(); setStatus('prjStatus', `기본 결재 차례: ${AL.preview('팀장', '과제책임자', '', orderFor(DEF), '')} — 저장했습니다. 차례를 따로 정하지 않은 과제(새 과제 포함)가 씁니다.`); }
+      try { const cur = await S.load(); cur.apprOrderDefault = JSON.parse(JSON.stringify(apprOrderDefault)); await S.save(cur); renderProjects(); setStatus('prjStatus', `기본 결재 차례: ${chainFor(DEF)} — 저장했습니다. 차례를 따로 정하지 않은 과제(새 과제 포함)가 씁니다.`); }
       catch (e) { setStatus('prjStatus', '기본 결재 차례 저장 실패: ' + String((e && e.message) || e), true); }
       return;
     }
@@ -236,7 +252,7 @@
     await saveRule(prjNo, Object.assign({ order: keep || [], lead: '', pre: [], post: [] }, extra || {}));
   }
   function moveOrder(prjNo, from, to) {
-    const order = orderFor(prjNo);
+    const order = shownFor(prjNo);
     if (from < 0 || from >= order.length || to < 0 || to >= order.length || from === to) return;
     const [x] = order.splice(from, 1);
     order.splice(to, 0, x);
@@ -254,7 +270,10 @@
       c.addEventListener('dragleave', () => c.classList.remove('over'));
       c.addEventListener('drop', (ev) => { ev.preventDefault(); c.classList.remove('over'); if (apprDrag && apprDrag.prjNo === c.dataset.apprOrd) moveOrder(c.dataset.apprOrd, apprDrag.i, Number(c.dataset.i)); apprDrag = null; });
     });
-    q('button[data-appr-del]').forEach((b) => b.addEventListener('click', () => { const no = b.dataset.apprDel; const order = orderFor(no); order.splice(Number(b.dataset.i), 1); saveOrder(no, order); }));
+    // × — 더한 사람은 차례에서 지우고, 바탕 결재선의 결재자는 이 과제에서만 뺌(off — 칩은 남아 ↺ 로 되돌림). 과제책임자는 못 뺌(위임전결)
+    const setOff = (b, no, off) => { const order = shownFor(no), i = Number(b.dataset.i), x = order[i]; if (!x) return; if (x.t === 'base') order[i] = off ? { t: 'base', name: x.name, off: true } : { t: 'base', name: x.name }; else order.splice(i, 1); saveOrder(no, order); };
+    q('button[data-appr-del]').forEach((b) => b.addEventListener('click', () => setOff(b, b.dataset.apprDel, true)));
+    q('button[data-appr-on]').forEach((b) => b.addEventListener('click', () => setOff(b, b.dataset.apprOn, false)));
     const nameEl = (no) => root.querySelector(`input[data-appr-name="${CSS.escape(no)}"]`);
     q('button[data-appr-add]').forEach((b) => b.addEventListener('click', () => { const i = nameEl(b.dataset.apprAdd); addPerson(b.dataset.apprAdd, i ? i.value : ''); }));
     q('input[data-appr-name]').forEach((i) => i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addPerson(i.dataset.apprName, i.value); } }));
@@ -265,8 +284,8 @@
       const to = el.dataset.apprCopy, from = el.value;
       if (!from) return;
       const order = orderFor(from).map((x) => Object.assign({}, x));
-      if (to === DEF) saveOrder(DEF, order);
-      else saveOrder(to, order, { line: from === DEF ? '' : ((apprRules[from] || {}).line || '') });
+      if (to === DEF) storeOrder(DEF, order);   // 저장된 모양 그대로 (결재선도 같이 바뀌므로 지금 결재선으로 풀었다 묶지 않음)
+      else storeOrder(to, order, { line: from === DEF ? '' : ((apprRules[from] || {}).line || '') });
     }));
   }
   /* 기본 결재선 select(#apprDefault) — 과제별로 고르지 않았고 약칭과 같은 이름의 결재선도 없는 과제에 */
@@ -427,7 +446,7 @@
       await S.save(cur);
       renderProjects();
       const auto = scheduleRegister(prjNo);   // 약칭 결재선 자동 — 잠깐 뒤 R&D ERP 에 만들거나 고침
-      setStatus('prjStatus', `${aliasMap[prjNo] || prjNo} 결재 차례: ${AL.preview('팀장', '과제책임자', '', orderFor(prjNo), leadInfo(prjNo).duty)}${r.order ? '' : ' (기본 결재 차례)'}${r.line ? ` · 결재선 "${r.line}"` : ''} — 저장했습니다.${auto ? ' 곧 R&D ERP 약칭 결재선도 맞춥니다.' : ' R&D ERP 결재선은 칸의 [R&D ERP 에 등록] 또는 신청 때 맞춥니다.'}`);
+      setStatus('prjStatus', `${aliasMap[prjNo] || prjNo} 결재 차례: ${chainFor(prjNo)}${r.order ? '' : ' (기본 결재 차례)'}${r.line ? ` · 결재선 "${r.line}"` : ''} — 저장했습니다.${auto ? ' 곧 R&D ERP 약칭 결재선도 맞춥니다.' : ' R&D ERP 결재선은 칸의 [R&D ERP 에 등록] 또는 신청 때 맞춥니다.'}`);
     } catch (e) { setStatus('prjStatus', '위임전결 저장 실패: ' + String((e && e.message) || e), true); }
   }
   /* 내 R&D ERP 결재선 목록을 다시 받아 위임전결 칸에 */

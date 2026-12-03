@@ -407,7 +407,7 @@ h3.sub { font-size: 14px; margin: 18px 0 6px; }
 .appr-order .appr-chip.skip .appr-name { color: #7c8798; font-weight: 500; text-decoration: line-through; }
 .appr-order .appr-skip-tag { padding: 0 5px; border-radius: 4px; background: #e8edf5; color: #5c687a; font-size: 10px; font-weight: 500; line-height: 16px; white-space: nowrap; }
 .appr-order .appr-acts { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
-.appr-order .appr-chip:not(.user) .appr-acts { padding-right: 20px; }
+.appr-order .appr-chip:not(.user):not(.base) .appr-acts { padding-right: 20px; }
 .appr-order .appr-acts button { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #64748b; font-size: 9px; line-height: 1; cursor: pointer; }
 .appr-order .appr-acts button:hover:not(:disabled) { background: #202e4514; color: var(--ink); }
 .appr-order .appr-acts button:focus-visible { outline-offset: 1px; }
