@@ -16,7 +16,7 @@ const test = (name, fn) => queue.push([name, fn]);
 test('B: 서버 상태를 모르면 없고, 알면 늘 하나 — 연결됨은 켜진 색·다시 띄우기, 연결 안 됨은 흐린 색·띄우기 (data-act="help-start")', () => {
   assert.strictEqual(R.llmSetupBtn({}, {}), '');
   const on = R.llmSetupBtn({ llm: { ok: true, model: 'claude-opus-5-5' } }, {});
-  assert.ok(on.includes('data-act="help-start"') && on.includes('krext-on') && /다시 띄웁니다/.test(on) && on.endsWith('>B</button>'));
+  assert.ok(on.includes('data-act="help-start"') && on.includes('krext-on') && /다시 띄웁니다/.test(on) && (on.match(/<rect /g) || []).length === 2 && !on.endsWith('>B</button>'));   // 2026-12-03: 글자 B → 서버 그림
   const off = R.llmSetupBtn({ llm: { ok: false } }, {});
   assert.ok(off.includes('data-act="help-start"') && !off.includes('krext-on') && /창 없이 띄웁니다/.test(off));
   assert.strictEqual((off.match(/<button/g) || []).length, 1);

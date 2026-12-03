@@ -27,7 +27,7 @@ test('서버가 연결돼 있지 않으면 B 하나만 — 누르면 서버 띄�
   assert.ok(!h.includes('krext-btn-txt'), '글자 단추가 남아 있음');
   assert.strictEqual((h.match(/<button/g) || []).length, 1, '단추는 B 하나');
   assert.ok(/class="krext-btn krext-btn-ai"/.test(h), 'B class');
-  assert.ok(h.endsWith('>B</button>'), '글자 B');
+  assert.ok(h.endsWith('</svg></button>') && (h.match(/<rect /g) || []).length === 2 && !h.endsWith('>B</button>'), '글자 B 대신 서버 그림 (2026-12-03)');
   assert.ok(h.includes('창 없이 띄웁니다') && h.includes('설정 프롬프트'), '풍선 말에 띄우기·새 PC 안내');
   assert.ok(h.includes('setup.cmd'), '풍선 말에 setup.cmd 길');
   assert.ok(!h.includes('krext-btn-ai krext-on'), '서버도 API 도 없으면 흐림');
