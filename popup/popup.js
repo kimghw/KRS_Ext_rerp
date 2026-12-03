@@ -51,6 +51,7 @@
     const act = btn.dataset.act;
     if (act === 'refresh') { ev.preventDefault(); load(true); }
     else if (act === 'settings') { ev.preventDefault(); chrome.runtime.openOptionsPage(); }
+    else if (act === 'appr-settings') { ev.preventDefault(); chrome.runtime.sendMessage({ type: 'openOptions', hash: 'appr' }).catch(() => {}); }   // 하단 "위임전결 설정" → 설정 › 과제 선택의 위임전결 (options.js fetchFromHash #appr, 2026-12-02 사용자 "여기밑에 위임전결 설정으로 가기 해줘")
     else if (act === 'downloads') { ev.preventDefault(); openDownloads(); }   // 제목 줄 다운로드 폴더 아이콘(사이드 패널·팝업 창·탭) — Chrome 기본 다운로드 폴더를 탐색기로 (2026-11-03 사용자 "'다운로드' 폴더를 열수 있는 아이콘을 사이드패널 상단에 추가")
     else if (act === 'teams-notes') { ev.preventDefault(); chrome.tabs.query({ active: true, currentWindow: true }).then(([cur]) => chrome.tabs.create({ url: 'https://teams.cloud.microsoft/#/l/chat/48:notes/conversations', ...(cur ? { index: cur.index + 1, openerTabId: cur.id } : {}) })).catch(() => {}); }   // 제목 줄 Teams 로고 — 지금 탭 바로 옆에 Teams (나) 나와의 채팅 (kr_ext_workspace 와 같은 주소, 설정 teamsNotes, 2026-11-05 사용자 "worksapce 처럼 팀즈 아이콘 넣어줘"). 새 도메인으로 바로 — 옛 주소 teams.microsoft.com/_#/… 는 앱이 두 번 떠서 2초쯤 더 걸림 (2026-11-10 사용자 "workspace, rerp 모두 수정해줘")
     else if (act === 'plus') { ev.preventDefault(); togglePlus(); }   // 제목 줄 구름 — 공유 (Plus) 켜기/끄기 (아래 togglePlus, 2026-10-26)

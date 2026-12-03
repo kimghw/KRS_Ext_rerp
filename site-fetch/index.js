@@ -83,7 +83,7 @@ function onEvent(job, ev, tools) {
 }
 
 function view(job, since) {
-  const { lines, result, dir, input, env, secret, onLine, ...rest } = job;
+  const { lines, result, dir, input, env, secret, onLine, relay, ...rest } = job;
   const from = Math.max(0, Number(since) || 0);
   return { ok: true, job: Object.assign(rest, { elapsedMs: (job.endedAt || Date.now()) - job.startedAt }), lines: lines.slice(from), next: lines.length };
 }
@@ -104,6 +104,7 @@ function start(input, opts) {
   const id = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '-' + crypto.randomBytes(3).toString('hex');
   const dir = path.join(JOB_ROOT, id);
   const job = { id, state: 'running', label: input.site.label, docs: input.site.docs, startedAt: Date.now(), endedAt: 0, lines: [], say: '', summary: '', error: '', item: '', matched: '', ref: '', howto: '', files: null, missing: [], cost: 0, model: opts.model, dir, input, onLine: opts.onLine };
+  if (opts.relay) job.relay = newRelay(opts.relay);
   jobs.set(id, job);
   for (const k of Array.from(jobs.keys()).slice(0, -KEEP_JOBS)) jobs.delete(k);
   running = { job, child: null, opts, timer: setTimeout(() => cancel(id, `시간 초과 (${Math.round(TIMEOUT_MS / 60000)}분)`), TIMEOUT_MS) };
@@ -118,12 +119,19 @@ async function run(job, input, opts) {
     if (az.patch) return finish(job, az.patch);
     if (az.skip) log(job, 'warn', `청구 API 로 못 받음 — ${az.skip} · 포털 화면으로 찾습니다`);
   }
-  const browser = await chrome.ensureBrowser(input.site.browser);   // 가맹점이 고른 Chrome(바로가기 이름·포트·주소) → 없으면 local.json·환경 변수·기본 작업용 프로필
-  if (job.state !== 'running') return;
-  log(job, 'info', browser.external ? `브라우저 ${browser.label || browser.http} 에 연결${browser.launched ? ' (바로가기로 띄움)' : ''}${browser.fallback ? ` — ${browser.fallback}` : ''}` : browser.launched ? '작업용 Chrome 을 띄움' : '작업용 Chrome 에 연결');
+  let st0;
+  if (job.relay) {   // 확장 중계(디버그 포트 없이 — 확장의 chrome.debugger 로 지금 브라우저의 탭에서, 2026-12-02 사용자 "cdp 쓰지 말고"): cdp.mjs → POST /fetch/relay/call → 확장이 GET /fetch/relay/next 로 받아 실행
+    log(job, 'info', '이 브라우저(확장)에서 찾음');
+    st0 = { relay: { url: job.relay.base, id: job.id, token: job.relay.token }, external: true, hidden: false, reuse: true, site: input.site.url, tabs: [], cur: '' };
+  } else {
+    const browser = await chrome.ensureBrowser(input.site.browser);   // 가맹점이 고른 Chrome(바로가기 이름·포트·주소) → 없으면 local.json·환경 변수·기본 작업용 프로필
+    if (job.state !== 'running') return;
+    log(job, 'info', browser.external ? `브라우저 ${browser.label || browser.http} 에 연결${browser.launched ? ' (바로가기로 띄움)' : ''}${browser.fallback ? ` — ${browser.fallback}` : ''}` : browser.launched ? '작업용 Chrome 을 띄움' : '작업용 Chrome 에 연결');
+    st0 = { cdp: browser.http, external: !!browser.external, hidden: !chrome.SHOW && !(browser.external && chrome.REUSE), reuse: !!browser.external && chrome.REUSE, site: input.site.url, tabs: [], cur: '' };
+  }
   fs.mkdirSync(path.join(job.dir, 'out'), { recursive: true });
   fs.copyFileSync(HELPER, path.join(job.dir, 'cdp.mjs'));
-  fs.writeFileSync(path.join(job.dir, 'state.json'), JSON.stringify({ cdp: browser.http, external: !!browser.external, hidden: !chrome.SHOW, site: input.site.url, tabs: [], cur: '' }));   // hidden: 작업 창을 화면 밖에서 (cdp.mjs newTarget · showWindow, KRX_FETCH_SHOW=1 이면 보이게)
+  fs.writeFileSync(path.join(job.dir, 'state.json'), JSON.stringify(st0));   // hidden: 작업 창을 화면 밖에서 (cdp.mjs newTarget · showWindow, KRX_FETCH_SHOW=1 이면 보이게) · reuse: 평소 브라우저에 그 사이트 탭이 열려 있으면 그 탭에서 (cdp.mjs cmdOpen, KRX_FETCH_REUSE=0 이면 늘 새 창)
   const env = Object.assign({}, opts.env);
   delete env.KRX_FETCH_SECRET;
   if (input.cred.id || input.cred.pw) {
@@ -132,11 +140,14 @@ async function run(job, input, opts) {
     env.KRX_FETCH_SECRET = job.secret;
   }
   job.env = env;
-  const o = await runHelper(job, ['open', input.site.url], env, 45000);   // 사이트를 먼저 열어 둠 (Claude 를 부르기 전에 브라우저 경로 확인)
+  const first = P.mailStart(input) || input.site.url;   // 메일에서 찾기면 메일함 검색 화면부터 (prompt.js mailStart)
+  if (first !== input.site.url) log(job, 'info', `메일(${P.MAIL[input.mail].label})에서 찾음`);
+  const o = await runHelper(job, ['open', first], env, 45000);   // 사이트를 먼저 열어 둠 (Claude 를 부르기 전에 브라우저 경로 확인)
   if (!o.ok) throw new Error(`사이트를 열지 못했습니다: ${oneLine(o.out.replace(/^오류:\s*/, ''), 200)}`);
   log(job, 'info', o.out.split(/\r?\n/)[0]);
   if (job.state !== 'running') return;
-  const { prompt, schema } = P.build(input);
+  let st = null; try { st = JSON.parse(fs.readFileSync(path.join(job.dir, 'state.json'), 'utf8')); } catch (e) {}   // open 이 열려 있던 탭을 빌렸는지(borrowed)
+  const { prompt, schema } = P.build(Object.assign({}, input, { borrowed: !!(st && st.borrowed) }));
   const allow = ['node cdp.mjs', 'node ./cdp.mjs'].flatMap((c) => [`Bash(${c} *)`, `Bash(${c})`, `PowerShell(${c} *)`, `PowerShell(${c})`]).concat(['Read']);
   const deny = ['cat', 'type', 'more', 'less', 'head', 'tail', 'env', 'printenv', 'set', 'Get-Content', 'gc', 'Get-ChildItem', 'dir', 'ls', 'curl', 'wget', 'Invoke-WebRequest', 'iwr']   // 손잡이 말고는 못 쓰지만(dontAsk) 혹시 자동 허용되는 읽기 명령까지 막음
     .flatMap((c) => [`Bash(${c} *)`, `Bash(${c})`, `PowerShell(${c} *)`, `PowerShell(${c})`]);
@@ -190,6 +201,7 @@ async function finish(job, patch) {
   if (job.secret) { try { fs.unlinkSync(job.secret); } catch (e) {} delete job.secret; }
   if (job.env && fs.existsSync(path.join(job.dir, 'cdp.mjs'))) { const env = Object.assign({}, job.env); delete env.KRX_FETCH_SECRET; await runHelper(job, keepTabs ? ['end', 'keep'] : ['end'], env, 15000); }
   delete job.env;
+  if (job.relay) closeRelay(job.relay);   // 확장: 붙인 탭에서 떨어짐 (end 명령까지 중계한 뒤)
   if (job.state === 'done' || job.state === 'empty') log(job, job.state === 'done' ? 'ok' : 'warn', `${job.state === 'done' ? '완료' : '못 찾음'} — ${job.summary}${job.missing.length ? ` · 없음: ${job.missing.map((m) => `${m.kind}(${m.reason})`).join(', ')}` : ''}`);
   else log(job, 'err', `${job.state === 'canceled' ? '중지' : '실패'} — ${job.error}`);
   if (opts && opts.onDone) { try { opts.onDone(job); } catch (e) {} }
@@ -202,12 +214,86 @@ function cancel(id, why) {
   return true;
 }
 
+/* ---------- 확장 중계 (relay, 2026-12-02 사용자 "cdp 쓰지 말고") ----------
+ * 디버그 포트 Chrome 없이: 작업의 cdp.mjs 가 CDP 명령을 POST /fetch/relay/call 로 보내면 확장 백그라운드(lib/fetch-relay.js)가 GET /fetch/relay/next 로 받아
+ * chrome.debugger(탭)·chrome.tabs·chrome.downloads 로 실행하고 POST /fetch/relay/result 로 결과·이벤트를 돌려준다. cdp.mjs 는 이벤트를 GET /fetch/relay/events 로 받는다.
+ * cdp.mjs 의 요청은 작업마다의 token 으로만(state.json). 작업이 끝나 end 까지 중계하면 closed → 확장이 탭에서 떨어진다 */
+const RELAY_EVENTS = 400;
+function newRelay(base) { return { base, token: crypto.randomBytes(16).toString('hex'), n: 0, calls: [], pending: new Map(), events: [], evBase: 0, waiters: [], evWaiters: [], closed: false, seen: 0 }; }
+function wake(list) { for (const f of list.splice(0)) { try { f(); } catch (e) {} } }
+function closeRelay(R) { R.closed = true; for (const [, p] of R.pending) { clearTimeout(p.timer); p.done({ ok: false, error: '찾아오기가 끝났습니다' }); } R.pending.clear(); wake(R.waiters); wake(R.evWaiters); }
+const waitOn = (list, ms) => new Promise((r) => { const t = setTimeout(r, ms); list.push(() => { clearTimeout(t); r(); }); });
+/* cdp.mjs → 확장: 명령 하나를 큐에 넣고 결과를 기다림 */
+function relayCall(R, c) {
+  if (R.closed) return Promise.resolve({ ok: false, error: '찾아오기가 끝났습니다' });
+  const n = ++R.n;
+  const ms = Math.min(180000, Math.max(5000, Number(c.ms) || 30000)) + 10000;
+  return new Promise((done) => {
+    const timer = setTimeout(() => { R.pending.delete(n); done({ ok: false, error: `확장이 ${Math.round(ms / 1000)}초 안에 답하지 않았습니다 — 브라우저·확장이 꺼졌거나 확장이 이전 버전일 수 있습니다` }); }, ms);
+    R.pending.set(n, { done, timer });
+    R.calls.push({ n, method: String(c.method || ''), params: c.params && typeof c.params === 'object' ? c.params : {}, sessionId: c.sessionId ? String(c.sessionId) : '' });
+    wake(R.waiters);
+  });
+}
+function relayResult(R, body) {
+  R.seen = Date.now();
+  for (const x of Array.isArray(body.results) ? body.results : []) {
+    const p = R.pending.get(Number(x && x.n));
+    if (!p) continue;
+    R.pending.delete(Number(x.n)); clearTimeout(p.timer);
+    p.done(x.error ? { ok: false, error: String(x.error).slice(0, 500) } : { ok: true, result: x.result === undefined ? {} : x.result });
+  }
+  const ev = (Array.isArray(body.events) ? body.events : []).filter((e) => e && typeof e.method === 'string').map((e) => ({ method: e.method, params: e.params || {}, sessionId: e.sessionId ? String(e.sessionId) : '' }));
+  if (ev.length) {
+    R.events.push(...ev);
+    if (R.events.length > RELAY_EVENTS) { const cut = R.events.length - RELAY_EVENTS; R.events.splice(0, cut); R.evBase += cut; }
+    wake(R.evWaiters);
+  }
+}
+async function relayRoute(req, res, u, ctx) {
+  const { send } = ctx;
+  const p = u.pathname;
+  if (req.method === 'POST' && p === '/fetch/relay/call') {   // cdp.mjs
+    const body = await ctx.readBody(req, 4 * 1024 * 1024);
+    const job = find(body.id);
+    if (!job || !job.relay || body.token !== job.relay.token) return send(res, 403, { ok: false, error: '중계 작업이 아닙니다' });
+    return send(res, 200, await relayCall(job.relay, body));
+  }
+  if (req.method === 'GET' && p === '/fetch/relay/events') {   // cdp.mjs: since 뒤의 이벤트 (없으면 1.5초까지 기다림). since<0 이면 지금 위치만
+    const job = find(u.searchParams.get('id'));
+    if (!job || !job.relay || u.searchParams.get('token') !== job.relay.token) return send(res, 403, { ok: false, error: '중계 작업이 아닙니다' });
+    const R = job.relay, since = Number(u.searchParams.get('since'));
+    const end = () => R.evBase + R.events.length;
+    if (since < 0) return send(res, 200, { ok: true, events: [], next: end() });
+    if (since >= end() && !R.closed) await waitOn(R.evWaiters, 1500);
+    return send(res, 200, { ok: true, events: R.events.slice(Math.max(0, since - R.evBase)), next: end() });
+  }
+  if (req.method === 'GET' && p === '/fetch/relay/next') {   // 확장: 할 명령들 (없으면 20초까지 기다림). 끝났으면 end
+    const job = find(u.searchParams.get('id'));
+    if (!job || !job.relay) return send(res, 404, { ok: false, kind: 'nojob', error: '그 중계 작업이 없습니다' });
+    const R = job.relay;
+    R.seen = Date.now();
+    if (!R.calls.length && !R.closed) await waitOn(R.waiters, 20000);
+    if (R.closed && !R.calls.length) return send(res, 200, { ok: true, end: true, calls: [] });
+    return send(res, 200, { ok: true, calls: R.calls.splice(0) });
+  }
+  if (req.method === 'POST' && p === '/fetch/relay/result') {   // 확장: 결과·이벤트
+    const body = await ctx.readBody(req, 64 * 1024 * 1024);
+    const job = find(body.id);
+    if (!job || !job.relay) return send(res, 404, { ok: false, kind: 'nojob', error: '그 중계 작업이 없습니다' });
+    relayResult(job.relay, body);
+    return send(res, 200, { ok: true });
+  }
+  return send(res, 404, { ok: false, error: 'not found' });
+}
+
 /* ---------- HTTP (Help 서버가 /fetch, /fetch/* 를 그대로 넘김) ----------
  * POST /fetch { site, cred, tx } → { id } · GET /fetch/job?id=&since= → 상태·새 로그 줄 · GET /fetch/file?id=&name= → 받은 서류 원본 · POST /fetch/cancel { id }
  * GET /fetch/guide?url= → 그 사이트의 안내 파일 원문(설정 페이지 [안내 복사]) · GET /fetch/skill → fetch-site 스킬 원문(설정 페이지 [스킬 복사])
  * ctx: { readBody(req), send(res, status, body), claude: { bins, model, fallback, env, kill } } — 요청 검사(Host·Origin)는 서버가 먼저 한다 */
 async function route(req, res, u, ctx) {
   const { send } = ctx;
+  if (u.pathname.startsWith('/fetch/relay/')) return relayRoute(req, res, u, ctx);
   if (req.method === 'POST' && u.pathname === '/fetch') {
     const body = await ctx.readBody(req);
     const na = available();
@@ -215,11 +301,13 @@ async function route(req, res, u, ctx) {
     let input;
     try { input = P.clean(body); } catch (e) { return send(res, 400, { ok: false, kind: 'input', error: e.message }); }
     try {
-      const job = start(input, Object.assign({}, ctx.claude, {
+      const host = String(req.headers.host || '');
+      const relay = body.relay === true && !input.site.browser ? `http://${/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host) ? host : '127.0.0.1:8106'}` : '';   // 확장이 중계하겠다고 하면(가맹점이 Chrome 을 고르지 않았을 때) 디버그 포트 대신 확장으로
+      const job = start(input, Object.assign({}, ctx.claude, { relay,
         onDone: (j) => console.log(`[${new Date().toLocaleTimeString()}] 찾아오기 ${j.id} ${j.state} (${Math.round((j.endedAt - j.startedAt) / 1000)}초${j.cost ? ` $${j.cost.toFixed(2)}` : ''}) ${j.label}: ${oneLine(j.summary || j.error, 120)}`),
       }));
       console.log(`[${new Date().toLocaleTimeString()}] 찾아오기 ${job.id} 시작: ${input.site.label} (${input.site.docs.join('·')}) · ${input.tx.shop} ${input.tx.usedDate}${input.site.browser ? ` · 브라우저 ${input.site.browser}` : ''}`);
-      return send(res, 200, { ok: true, id: job.id });
+      return send(res, 200, { ok: true, id: job.id, relay: !!job.relay });
     } catch (e) { return send(res, e.kind === 'busy' ? 409 : 500, { ok: false, kind: e.kind || 'error', id: e.id, error: String(e.message || e) }); }
   }
   if (req.method === 'GET' && u.pathname === '/fetch/job') {
@@ -249,4 +337,4 @@ async function route(req, res, u, ctx) {
   return send(res, 404, { ok: false, error: 'not found' });
 }
 
-module.exports = { available, start, view, find, file, cancel, busy, route, clean: P.clean, build: P.build, parse: P.parse, ensureBrowser: chrome.ensureBrowser, JOB_ROOT };
+module.exports = { available, start, view, find, file, cancel, busy, route, clean: P.clean, build: P.build, parse: P.parse, ensureBrowser: chrome.ensureBrowser, JOB_ROOT, _test: { jobs, newRelay, closeRelay } };   // _test: 중계 시험 (tests/site-fetch-relay.test.js)

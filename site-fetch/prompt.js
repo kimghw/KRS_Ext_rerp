@@ -19,7 +19,7 @@ const DOC_HINT = {
 const SYSTEM = [
   '너는 회사 연구원의 연구비 카드 사용 건마다 증빙 서류를 가맹점 웹사이트에서 찾아 저장하는 브라우저 도우미다. 저장한 서류는 R&D ERP 청구서에 첨부된다.',
   '브라우저는 Bash(또는 PowerShell) 도구로 `node cdp.mjs <명령>` 만 써서 다룬다. 다른 명령·도구는 쓸 수 없고, 화면을 직접 보려면 `node cdp.mjs shot` 뒤 Read 도구로 view.jpg 를 연다. 명령 목록은 `node cdp.mjs help`.',
-  '이 작업만 쓰는 Chrome 창이며 사용자 화면 밖(뒤)에서 돈다 — 사용자는 패널의 진행 줄만 본다. waitfor 를 부르면 그때만 창이 사용자 화면에 나타난다. 작업을 시작할 때 사이트가 이미 첫 탭에 열려 있다.',
+  'Chrome 은 이 작업만 쓰는 화면 밖 창이거나 사용자 브라우저의 탭이다 — waitfor 를 부르면 그 창·탭이 사용자 화면에 나타난다. 작업을 시작할 때 사이트가 이미 첫 탭에 열려 있다(사용자가 그 사이트를 평소 브라우저에 열어 두었으면 그 탭 — 아래 "사이트" 주소 줄).',
   '',
   '진행',
   '1. look 으로 화면을 읽는다(요소마다 [번호]). 로그인이 필요하면 아이디·비밀번호 칸 번호로 login 명령을 쓰고 로그인 버튼을 누른다. 비밀번호는 너에게 보이지 않으며 묻거나 적지 않는다. 이미 로그인돼 있으면 건너뛴다.',
@@ -57,6 +57,7 @@ function clean(body) {
   if (!docs.length) docs.push('거래명세서');
   const optional = Array.from(new Set((Array.isArray(site.optional) ? site.optional : []).map((d) => str(d, 20)).filter((d) => docs.includes(d))));   // 있으면 받는 서류(확장 lib/fetch-sites.js EXTRA — 강의의 수료증): 사이트가 아직 주지 않으면 찾아다니지 말고 missing 만
   return {
+    mail: ['gmail', 'outlook'].includes(b.mail) ? b.mail : '',   // 찾는 곳: 메일함 먼저 (mailStart)
     site: { label: str(site.label, 60) || host.replace(/^www\./, ''), url, host, kind: KINDS[site.kind] ? site.kind : 'other', docs, optional, hint: str(site.hint, LIMIT.hint), howto: str(site.howto, LIMIT.howto), browser: str(site.browser, 120) },   // browser: 가맹점이 고른 Chrome — 바탕화면 바로가기 이름·디버그 포트·주소 (chrome.js parseSpec), 프롬프트에는 넣지 않음
     cred: { id: raw(cred.id), pw: raw(cred.pw) },
     tx: { shop: str(tx.shop, 80), amount: Number(tx.amount) || 0, usedDate: str(tx.usedDate, 30), abroad: !!tx.abroad, appr: str(tx.appr, 30), project: str(tx.project, 120), ptcl: str(tx.ptcl, 200), type: str(tx.type, 60), prevRef: str(tx.prevRef, 80) },
@@ -82,6 +83,30 @@ function guideFiles(host) {
 /* 사이트 안내 글(프롬프트에 붙는 것): 맞는 파일들의 본문 */
 function guideFor(host) { return guideFiles(host).map((g) => g.body).join('\n\n'); }
 
+/* 메일에서 찾기(input.mail, 2026-12-02 사용자 "찾기 자체를 메일로 하면 되잖아"): 처음 열 주소 · 검색어. Gmail 은 검색 주소로 바로(#search/…), Outlook 은 메일함을 열고 Claude 가 검색칸에 넣음 */
+const MAIL = { gmail: { label: 'Gmail', url: 'https://mail.google.com/mail/u/0/', host: 'mail.google.com' }, outlook: { label: 'Outlook', url: 'https://outlook.office.com/mail/', host: 'outlook.office.com' } };
+function mailQuery(input) {
+  const { site, tx } = input;
+  const words = new Set();
+  const add = (w) => { w = String(w || '').replace(/[^0-9A-Za-z가-힣]+/g, ' ').trim().split(/\s+/)[0] || ''; if (w.length >= 2 && !/^(www|com|net|co|kr|https?)$/i.test(w)) words.add(w.toLowerCase()); };
+  add(site.label);
+  add(String(site.host || '').replace(/^www\./, '').split('.')[0]);
+  add(String(tx.shop || '').replace(/[*＊].*$/, ''));
+  const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(tx.usedDate || ''));
+  let range = '';
+  if (d) {
+    const day = (n) => { const x = new Date(Date.UTC(+d[1], +d[2] - 1, +d[3] + n)); return `${x.getUTCFullYear()}/${x.getUTCMonth() + 1}/${x.getUTCDate()}`; };
+    range = ` after:${day(-3)} before:${day(4)}`;   // 결제 메일은 카드 사용일 앞뒤 며칠 (해외 결제·청구서 작성일 차이)
+  }
+  const w = Array.from(words);
+  return (w.length > 1 ? `{${w.join(' ')}}` : (w[0] || '')) + range;   // Gmail {a b} = a OR b
+}
+function mailStart(input) {
+  const m = MAIL[input.mail];
+  if (!m) return '';
+  return input.mail === 'gmail' ? `${m.url}#search/${encodeURIComponent(mailQuery(input))}` : m.url;
+}
+
 /* 입력 → { prompt(사용자 메시지), schema(--json-schema) } */
 function build(input) {
   const { site, tx, cred } = input;
@@ -96,9 +121,20 @@ function build(input) {
   if (tx.ptcl) lines.push(`- 사용자가 적은 청구내역(적요): ${tx.ptcl}`);
   if (tx.type) lines.push(`- 청구종류: ${tx.type}`);
   if (tx.project) lines.push(`- 연구 과제: ${tx.project}`);
-  lines.push('', '사이트', `- 주소: ${site.url} (첫 탭에 열려 있음)`, `- 로그인: ${cred.id || cred.pw ? `등록돼 있음 — login 명령으로 넣기${cred.id ? '' : ' (비밀번호만)'}` : '등록된 로그인 정보 없음 — 이미 로그인돼 있지 않으면 사용자가 열린 창에서 로그인해야 함'}`);
+  lines.push('', '사이트', `- 주소: ${site.url} ${input.mail && MAIL[input.mail] ? '(메일에서 못 찾은 서류가 있을 때만 — open 으로 새 탭에)' : input.borrowed ? '— 사용자가 평소 브라우저에 열어 둔 그 사이트 탭(로그인된 화면 그대로)을 첫 탭으로 씀' : '(첫 탭에 열려 있음)'}`, `- 로그인: ${cred.id || cred.pw ? `등록돼 있음 — login 명령으로 넣기${cred.id ? '' : ' (비밀번호만)'}` : '등록된 로그인 정보 없음 — 이미 로그인돼 있지 않으면 사용자가 열린 창에서 로그인해야 함'}`);
+  if (input.mail && MAIL[input.mail]) {
+    const m = MAIL[input.mail], q = mailQuery(input);
+    lines.push('', `메일에서 먼저 찾기 (${m.label})`,
+      `- 첫 탭은 사이트가 아니라 이 브라우저에 로그인된 ${m.label} 메일함이다${input.borrowed ? '(사용자가 열어 둔 메일 탭)' : ''}${input.mail === 'gmail' ? ` — 검색어 "${q}" 로 검색한 화면` : ` — 검색칸에 "${q.replace(/[{}]/g, '').replace(/ after:.*$/, '')}" 와 결제일 앞뒤 며칠을 넣어 검색`}. 결과가 없으면 검색어를 바꿔(가맹점 영문 이름·결제 대행사 이름 stripe·paddle 등·receipt·invoice·영수증·결제) 다시 검색한다.`,
+      '- 이 결제(날짜·금액·가맹점)의 영수증·청구서·결제 확인 메일을 찾는다. 검색 결과 목록에서 이 결제와 맞는 메일만 열고, 상관없는 메일은 열거나 읽지 않는다(사용자의 다른 메일 내용은 보지 않는다).',
+      '- 메일에 PDF 첨부(Receipt·Invoice·영수증·청구서)가 있으면 그 첨부를 download(첨부의 내려받기 단추) 또는 saveurl(첨부 주소)로 받는다. 첨부가 없고 메일 본문이 영수증이면 그 메일을 인쇄 화면으로 열어 pdf 로 저장한다. 메일 본문의 "영수증 보기"·"Download receipt" 링크가 있으면 그 링크로 받아도 된다.',
+      `- 메일에서 못 찾은 서류만 아래 사이트(${site.url})로 가서 찾는다. 메일함 탭은 닫지 말고 open 으로 사이트를 새 탭에 연다.`);
+    const mg = guideFor(m.host);
+    if (mg) lines.push(`- ${m.label} 에 대해 알려진 것: ${mg.replace(/\n/g, ' ')}`);
+  }
   if (site.hint) lines.push(`- 사용자 메모: ${site.hint}`);
   if (site.howto) lines.push(`- 지난번에 찾은 방법(참고, 사이트가 바뀌었을 수 있음): ${site.howto}`);
+  if (input.borrowed) lines.push('- 첫 탭은 사용자가 열어 둔 탭이다 — close 하지 말고 꼭 필요한 이동만 한다(끝나면 처음 주소로 되돌려짐).');
   lines.push('', '가져올 서류 (종류 이름 그대로 저장)');
   for (const d of site.docs) lines.push(`- ${d}${(site.optional || []).includes(d) ? ' (있으면 — 사이트가 아직 주지 않으면 찾아다니지 말고 missing 에 이유만)' : ''}: ${DOC_HINT[d] || `이름 그대로의 서류("${d}")`}`);
   const g = guideFor(site.host);
@@ -127,4 +163,4 @@ function parse(input, out, manifest) {
   return { summary: str(o.summary, 200), item: str(o.item, 200), matched: str(o.matched, 200), howto: str(o.howto, LIMIT.howto), ref: str(o.ref, 80), files, missing };   // ref: 청구서 번호 — 구독 자동 청구가 같은 계정(앞부분)·같은 청구서 중복을 대조 (lib/sub-auto.js checkDoc, 2026-11-27)
 }
 
-module.exports = { clean, build, parse, guideFor, guideFiles, SYSTEM, DOC_HINT, KINDS, LIMIT, BLOCK_HOST };
+module.exports = { clean, build, parse, mailStart, mailQuery, MAIL, guideFor, guideFiles, SYSTEM, DOC_HINT, KINDS, LIMIT, BLOCK_HOST };
