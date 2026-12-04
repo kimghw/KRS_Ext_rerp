@@ -178,7 +178,7 @@ async function syncSlipStatus(settings) {
       const cd = String(rec.APPR_DIV_CD || '').trim(), nm = String(rec.APPR_DIV_NM || '').trim() || cd;
       const where = `승인구분 ${nm}${rec.APPL_DT ? ' · 신청일 ' + fmtYmd(rec.APPL_DT) : ''}${rec.DOC_NO ? ' · ' + rec.DOC_NO : ''}`;
       if (SLIP_LOCKED.includes(cd) && run.state !== 'applied') {
-        await KRX_PREP_STORE.setRun(key, Object.assign({}, run, { state: 'applied', stage: '', ts: Date.now(), msg: `R&D ERP 에서 신청됨 (${where})`, saved: true }));
+        await KRX_PREP_STORE.setRun(key, Object.assign({}, run, { state: 'applied', stage: '', ts: Date.now(), msg: `R&D ERP 에서 신청됨 (${where})`, saved: true, unsure: false }));
       } else if ((cd === '30' || cd === '40') && run.state === 'applied') {
         await KRX_PREP_STORE.setRun(key, Object.assign({}, run, { state: 'saved', stage: '', ts: Date.now(), msg: `R&D ERP 에서 신청이 취소되어 다시 작성중 (${where})`, saved: true }));
       }
@@ -293,7 +293,7 @@ async function prepRun(key, mode) {
 /* rnd-claim.js 의 보고 { key, appr, state: saved|applied|deleted|failed, final, msg, alerts, saved, reqNo, reqCnt }. 이전 버전(0.6.9)의 { ok } 만 있는 보고도 받는다.
  * deleted(임시저장 삭제됨): run 을 지워 준비 항목을 작성 전 상태로 돌리고 미청구 목록을 다시 조회한다(거래가 돌아옴).
  * applied 는 신청 성공뿐 아니라 신청만·삭제 모드에서 결의서가 이미 신청·승인된 상태로 확인된 경우에도 온다(msg 에 승인구분·신청정보) — 패널은 "신청됨"으로 바꾸고 버튼을 감춘다.
- * run = { state: running|saved|applied|failed, stage(running 일 때 add|apply), mode, ts, tabId, msg, saved(내역 추가는 됨), reqNo(청구번호), reqCnt(결의서 차수) } */
+ * run = { state: running|saved|applied|failed, stage(running 일 때 add|apply), mode, ts, tabId, msg, saved(내역 추가는 됨), reqNo(청구번호), reqCnt(결의서 차수), unsure(응답 판정 불가 — ERP 상태 재조회로 확인할 실패) } */
 async function prepRunResult(msg, sender) {
   const tabId = sender && sender.tab && /rnd\.krs\.co\.kr/.test(String(sender.tab.url || '')) ? sender.tab.id : null;   // 닫을 탭은 R&D ERP 탭일 때만 (다른 곳에서 온 보고로 그 탭을 닫지 않게)
   const key = String(msg.key || '') || await KRX_PREP_STORE.keyFor(msg.appr, '');
@@ -313,12 +313,15 @@ async function prepRunResult(msg, sender) {
   const prev = (cur && cur.run) || {};
   const saved = !!msg.saved || state === 'saved' || state === 'applied' || wasSaved(prev);
   if (cur) {
-    await KRX_PREP_STORE.setRun(key, { state: final ? state : 'running', stage: final ? '' : 'apply', mode: String(prev.mode || ''), ts: Date.now(), tabId, msg: text, saved,
-      reqNo: String(msg.reqNo || prev.reqNo || ''), reqCnt: String(msg.reqCnt || prev.reqCnt || ''), meeting: !!prev.meeting });
+    await KRX_PREP_STORE.setRun(key, Object.assign({ state: final ? state : 'running', stage: final ? '' : 'apply', mode: String(prev.mode || ''), ts: Date.now(), tabId, msg: text, saved,
+      reqNo: String(msg.reqNo || prev.reqNo || ''), reqCnt: String(msg.reqCnt || prev.reqCnt || ''), meeting: !!prev.meeting }, msg.unsure ? { unsure: true } : {}));
   }
   if (final && state !== 'failed' && tabId != null) setTimeout(() => { try { chrome.tabs.remove(tabId).catch(() => {}); } catch (x) {} }, 2500);
   // 내역 추가된 거래는 미청구 목록에서 빠지므로 다시 조회 (신청 실패라도 임시저장은 됐음). 이미 저장된 상태에서 신청만 실패한 경우는 목록이 그대로라 건너뜀
-  if (saved && (state !== 'failed' || !wasSaved(prev))) chrome.storage.local.remove(CACHE_KEY).then(() => refresh(true)).catch(() => {});
+  // unsure(응답을 해석하지 못해 반영 여부를 모름 — lib/jct-result.js unknown): 성공으로 기록하지 않고 탭도 남긴 채, 다시 조회해 ERP 쪽 상태로 맞춘다
+  //   (syncSlipStatus 가 결의서 승인구분을 읽어 신청됐으면 applied 로, dropGoneSlips 가 지워졌으면 작성 전으로). 바로 다시 신청하지는 않는다
+  if (msg.unsure) setTimeout(() => { chrome.storage.local.remove(CACHE_KEY).then(() => refresh(true)).catch(() => {}); }, 3000);
+  else if (saved && (state !== 'failed' || !wasSaved(prev))) chrome.storage.local.remove(CACHE_KEY).then(() => refresh(true)).catch(() => {});
   if (final) setTimeout(() => gitReloadIfPending().catch(() => {}), 4000);   // 받기 뒤 이 작업을 기다리던 확장 다시 불러오기 (보고·탭 닫기가 끝난 뒤)
   return { ok: true, key };
 }
@@ -377,13 +380,13 @@ async function injectBridgeIntoOpenErpTabs() {
   if (tabs.length) await new Promise((r) => setTimeout(r, 1500));   // 브리지의 rndUser 메시지가 저장될 시간
 }
 
-/* 이미 열려 있는 R&D ERP 탭에 청구서(카드) 입력 도우미를 넣는다 (모든 프레임). 설치/재로드 뒤 ERP 화면을 다시 열지 않아도 되게 함.
+/* 이미 열려 있는 R&D ERP 탭에 청구서(카드) 입력 도우미와 과제 드롭다운(rnd-prjpick — 화면 사이 연계 포함)을 넣는다 (모든 프레임). 설치/재로드 뒤 ERP 화면을 다시 열지 않아도 되게 함.
  * 스크립트는 다시 주입되면 이전 것을 스스로 멈추고 요소를 걷어낸 뒤 새로 붙인다 */
 async function injectClaimHelperIntoOpenErpTabs() {
   let tabs = [];
   try { tabs = await chrome.tabs.query({ url: ['https://rnd.krs.co.kr/*'] }); } catch (e) { return; }
   await Promise.all((tabs || []).map((t) =>
-    chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['lib/settings.js', 'content/rnd-claim.js'] }).catch(() => {})));
+    chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['lib/settings.js', 'lib/appr-line.js', 'lib/jct-result.js', 'content/rnd-claim.js', 'content/rnd-prjpick.js'] }).catch(() => {})));
 }
 
 /* 이미 열려 있는 HR System 탭(최상위 프레임)에 급여명세서 수집 스크립트를 넣는다. 다시 주입된 스크립트는 이전 것을 멈추고 새로 시작한다 */

@@ -21,6 +21,7 @@
   document.addEventListener(RESTART_EVT, () => { stopped = true; teardown(); });
 
   const S = self.KRX_SETTINGS;
+  const JR = self.KRX_JCT_RESULT;   // 쓰기 서비스 응답 판정 (lib/jct-result.js)
   const norm = (s) => String(s || '').replace(/[\s*＊:：()（）\[\]【】]/g, '').toLowerCase();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const visible = (el) => !!el && el.isConnected && !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
@@ -1255,6 +1256,12 @@
       btn.click();
       res = await wait(45000);
     } else if (res.type === 'timeout') res = await wait(40000);
+    if (res.type === 'unknown') {   // 저장 응답을 해석할 수 없음(HTTP 0·로그인 HTML 등) — 다시 누르지 않고(중복 저장 방지) 화면 변화(목록 행 증가·정상 재조회·토스트)로만 확인
+      log('내역 추가: 응답 판정 불가 → 화면으로 확인', res.msg);
+      setSt('add', `${res.msg} — 화면에서 저장 여부 확인 중…`);
+      const v = await Promise.race([dom.promise, sleep(12000).then(() => null)]);
+      if (v && v.type === 'saved') res = v;
+    }
     dom.stop();
     addWaiter = null; clearTimeout(alertTimer);
     if (res.type === 'saved') {
@@ -1264,7 +1271,10 @@
       return true;
     }
     if (res.type === 'error' || res.type === 'alert') { setSt('add', res.msg, true); report('failed', res.msg); }
-    else {
+    else if (res.type === 'unknown') {
+      setSt('add', `저장 결과를 확인하지 못했습니다 — ${res.msg}. 탭에서 확인하세요`, true);
+      report('failed', `내역 추가 결과를 확인하지 못했습니다 — ${res.msg}. R&D ERP 에 저장됐을 수 있으니 탭(청구내역 목록)에서 확인하세요`, { unsure: true });
+    } else {
       const diag = seenSvc.length ? `클릭 뒤 화면 요청 ${seenSvc.join(', ')} 까지 갔으나 저장 요청(rexpe_0083_01_c001)이 없음` : `클릭에 화면이 반응하지 않음 (요청·alert 없음${dbclick === false ? ', dbclick=false' : dbclick == null ? ', dbclick 읽기 실패' : ''})`;
       setSt('add', `결과를 확인하지 못했습니다 — ${diag}. 탭에서 확인하세요`, true);
       report('failed', `"내역 추가" 결과를 확인하지 못했습니다 — ${diag} (탭에서 확인)`);
@@ -1338,7 +1348,10 @@
     const tail = prepSaved && prepSaved.reqNo ? ` · 청구번호 ${prepSaved.reqNo}` : '';
     if (res.type === 'applied') { setSt('apply', '신청됨'); report('applied', `신청됨 (결재요청)${tail}${apprNote ? ' · ' + apprNote : ''}${prepAlerts.length ? ' · ' + prepAlerts.join(' / ') : ''}`, prepSaved || {}); }
     else if (res.type === 'error' || res.type === 'alert') { setSt('apply', res.msg, true); report('failed', `신청 실패: ${res.msg}`); }
-    else {
+    else if (res.type === 'unknown') {   // 신청 응답을 해석할 수 없음 — 신청됨으로 기록하지 않음(하루 뒤 정리·탭 닫기 대상이 되지 않게). [신청]을 다시 누르면 applyStep 이 승인구분부터 읽어 이미 신청됐으면 신청됨으로, 아니면 그때 신청
+      setSt('apply', `신청 결과를 확인하지 못했습니다 — ${res.msg}`, true);
+      report('failed', `신청 결과를 확인하지 못했습니다 — ${res.msg}. 서버에 반영됐을 수 있습니다: [신청]을 다시 누르면 결의서 승인구분부터 확인해 이미 신청됐으면 신청됨으로 바꿉니다`, Object.assign({ unsure: true }, prepSaved || {}));
+    } else {
       const diag = seenSvc.length ? `클릭 뒤 화면 요청 ${seenSvc.join(', ')} 까지 갔으나 신청 요청(rexpe_0001_01_c003)이 없음` : '클릭에 화면이 반응하지 않음 (요청·alert 없음)';
       setSt('apply', `결과를 확인하지 못했습니다 — ${diag}. 탭에서 확인하세요`, true); report('failed', `신청 결과를 확인하지 못했습니다 — ${diag} (탭에서 확인)`);
     }
@@ -1420,6 +1433,10 @@
       autoDelete(0);
       if (res.type === 'deleted') { setSt('del', '삭제됨'); report('deleted', `임시저장 삭제됨 · 청구번호 ${reqNo}${res.whole ? ' (결의서 전체 삭제)' : ''}${prepAlerts.length ? ' · ' + prepAlerts.join(' / ') : ''}`); }
       else if (res.type === 'error' || res.type === 'alert') { setSt('del', res.msg, true); report('failed', `삭제 실패: ${res.msg}`); }
+      else if (res.type === 'unknown') {   // 삭제 응답을 해석할 수 없음 — 삭제됨으로 기록하지 않음. 다시 누르면 runDeleteOnly 가 그 청구번호 행이 남았는지부터 확인
+        setSt('del', `삭제 결과를 확인하지 못했습니다 — ${res.msg}`, true);
+        report('failed', `삭제 결과를 확인하지 못했습니다 — ${res.msg}. 서버에 반영됐을 수 있습니다: [임시저장 삭제]를 다시 누르면 결의서에 그 청구번호가 남았는지부터 확인합니다`, { unsure: true, reqNo, reqCnt: curCnt });
+      }
       else { setSt('del', '결과를 확인하지 못했습니다 — 탭에서 확인하세요', true); report('failed', '삭제 결과를 확인하지 못했습니다 (탭에서 확인)'); }
     } catch (e) { log('runDeleteOnly 오류', e); report('failed', String((e && e.message) || e)); }
     finally { prepRunning = false; autoMode(0); renderPrepBar(); }
@@ -1628,25 +1645,19 @@
     if (ev.source !== window || !ev.data || ev.data.__krext !== 'jct') return;
     const e = ev.data.entry; if (!e || !e.service) return;
     if ((addWaiter || applyWaiter || deleteWaiter) && seenSvc.length < 12 && !seenSvc.includes(e.service)) seenSvc.push(e.service);   // 진단: 클릭 뒤 어디까지 갔는지
-    if (e.service === 'rexpe_0001_01_r018') { listLoadedTs = Date.now(); return; }
-    const isAdd = e.service === 'rexpe_0083_01_c001', isApply = e.service === 'rexpe_0001_01_c003';
-    const isDel = e.service === 'rexpe_0001_01_d001' || e.service === 'rtask_0008_t04_01_d001';
-    const w = isAdd ? addWaiter : isApply ? applyWaiter : isDel ? deleteWaiter : null;
+    if (e.service === 'rexpe_0001_01_r018') { if (JR.readOk(e)) listLoadedTs = Date.now(); return; }   // 실패한 재조회(세션 끊김 등)는 저장 성공 신호로 치지 않음
+    const op = JR.SVC[e.service] || '';
+    const w = op === 'add' ? addWaiter : op === 'apply' ? applyWaiter : op === 'delete' ? deleteWaiter : null;
     if (!w) return;
-    const text = String(e.response || '');
-    let data = null; try { data = JSON.parse(text); } catch (x) {}
-    const head = data && data.COMMON_HEAD;
-    const isErr = head ? (head.ERROR === true || head.ERROR === 'true') : /"ERROR"\s*:\s*(true|"true")/.test(text);
-    const msgM = /"MESSAGE"\s*:\s*"([^"]*)"/.exec(text);
-    const reqM = /"REQ_SEQ_NO"\s*:\s*"([^"]*)"/.exec(text);
-    const cntM = /"REQ_CNT"\s*:\s*"?([^",}]*)"?/.exec(text);
-    if (isAdd) addWaiter = null; else if (isApply) applyWaiter = null; else deleteWaiter = null;
+    /* 판정은 lib/jct-result.js: HTTP 200 + JSON COMMON_HEAD 비오류(+ 내역 추가는 청구번호)일 때만 성공. HTTP 0·5xx·빈 본문·로그인 HTML·COMMON_HEAD 없음은
+     * unknown — 성공도 실패도 아니고 반영 여부를 ERP 에서 다시 확인해야 함(각 단계가 처리). 2026-12-03 리뷰: status 0 · 로그인 HTML 이 성공으로 처리되던 문제 */
+    const r = JR.classify(e);
+    if (op === 'add') addWaiter = null; else if (op === 'apply') applyWaiter = null; else deleteWaiter = null;
     clearTimeout(alertTimer);
-    const what = isAdd ? '저장' : isApply ? '신청' : '삭제';
-    if (e.status && e.status !== 200) w({ type: 'error', msg: `${what} 요청 HTTP ${e.status}` });
-    else if (isErr) w({ type: 'error', msg: `${what} 오류: ${(head && (head.MESSAGE || head.CODE)) || (msgM && msgM[1]) || '알 수 없음'}` });
-    else if (isAdd) w({ type: 'saved', reqNo: (data && data.REQ_SEQ_NO) || (reqM && reqM[1]) || '', reqCnt: (data && data.REQ_CNT) || (cntM && cntM[1]) || '' });
-    else if (isDel) w({ type: 'deleted', whole: e.service === 'rtask_0008_t04_01_d001' });
+    if (r.kind === 'error') w({ type: 'error', msg: r.msg });
+    else if (r.kind === 'unknown') { log('응답 판정 불가', e.service, e.status, r.msg); w({ type: 'unknown', msg: r.msg }); }
+    else if (op === 'add') w({ type: 'saved', reqNo: r.reqNo, reqCnt: r.reqCnt });
+    else if (op === 'delete') w({ type: 'deleted', whole: r.whole });
     else w({ type: 'applied' });
   };
   function bindPrepEvents() {

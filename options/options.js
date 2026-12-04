@@ -777,6 +777,7 @@
     $('rndUrl').value = s.rndUrl || '';
     $('rndAutoLogin').checked = s.rndAutoLogin !== false;
     $('prjPicker').checked = s.prjPicker !== false;
+    $('prjLink').checked = s.prjLink !== false;
     $('hidePwChange').checked = s.hidePwChange !== false;
     const pl = Object.assign({}, S.DEFAULTS.plus, s.plus || {});   // 공유 (Plus) — 과제별 공유 폴더 (SharePoint/OneDrive)
     $('plusEnabled').checked = !!pl.enabled;
@@ -915,6 +916,7 @@
       rndUrl: $('rndUrl').value.trim() || S.DEFAULTS.rndUrl,
       rndAutoLogin: $('rndAutoLogin').checked,
       prjPicker: $('prjPicker').checked,
+      prjLink: $('prjLink').checked,
       hidePwChange: $('hidePwChange').checked,
       plus: {   // 공유 (Plus) — driveHost 는 칸이 없어 저장하지 않음 (lib/settings.js 가 기본값으로 채움)
         enabled: $('plusEnabled').checked,

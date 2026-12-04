@@ -22,7 +22,7 @@ const SYSTEM = [
   'Chrome 은 이 작업만 쓰는 화면 밖 창이거나 사용자 브라우저의 탭이다 — waitfor 를 부르면 그 창·탭이 사용자 화면에 나타난다. 작업을 시작할 때 사이트가 이미 첫 탭에 열려 있다(사용자가 그 사이트를 평소 브라우저에 열어 두었으면 그 탭 — 아래 "사이트" 주소 줄).',
   '',
   '진행',
-  '1. look 으로 화면을 읽는다(요소마다 [번호]). 로그인이 필요하면 아이디·비밀번호 칸 번호로 login 명령을 쓰고 로그인 버튼을 누른다. 비밀번호는 너에게 보이지 않으며 묻거나 적지 않는다. 이미 로그인돼 있으면 건너뛴다.',
+  '1. look 으로 화면을 읽는다(요소마다 [번호]). 로그인이 필요하면 아이디·비밀번호 칸 번호로 login 명령을 쓰고 로그인 버튼을 누른다. 비밀번호는 너에게 보이지 않으며 묻거나 적지 않는다. login 은 가맹점 사이트(그 로그인 도메인)의 칸에만 넣는다 — 메일함(Gmail·Outlook)이나 다른 사이트의 로그인 화면에서는 손잡이가 거절하니, 그때는 waitfor 로 사용자가 직접 로그인하게 하거나 missing. 이미 로그인돼 있으면 건너뛴다.',
   '2. 구매·결제·주문 내역(마이페이지, 구매내역, 결제내역, 주문 기록, 청구/Billing, Invoices, 영수증 등)에서 이 거래에 맞는 주문을 찾는다.',
   '   날짜와 금액으로 맞춘다: 카드 승인일과 주문·청구일은 1~3일 다를 수 있다(시간대 차이 포함). 원화 결제는 금액이 같아야 하고, 해외 결제는 원화 금액이 인보이스 금액(달러 등)과 다르므로 날짜와 상품으로 맞춘다. 같은 날 여러 건이면 금액이 가장 가까운 것.',
   '3. 요청한 서류마다 저장한다. 사이트가 PDF 를 주면 download(누르면 내려받아지는 것) 또는 saveurl(PDF 주소), PDF 를 탭에 보여 주면 그 탭에서 pdf, 인쇄용·영수증 화면이면 pdf, pdf 결과가 깨지면 capture. 사이트가 그 서류를 발급하지 않으면 아래 서류 설명의 대체(상품명·가격이 보이는 화면, 수료증 파일 등)를 저장하고 note 에 무엇으로 대체했는지 적는다 — 대체할 것도 없을 때만 missing.',
@@ -101,6 +101,24 @@ function mailQuery(input) {
   const w = Array.from(words);
   return (w.length > 1 ? `{${w.join(' ')}}` : (w[0] || '')) + range;   // Gmail {a b} = a OR b
 }
+/* 등록한 아이디·비밀번호를 넣어도 되는 로그인 호스트(2026-12-03 보안 검토 "저장된 가맹점 비밀번호를 다른 사이트에 입력할 수 있음"): 가맹점 주소의 등록 도메인(www.example.co.kr → example.co.kr)과
+ * 그 가맹점 사이트 안내(sites/*.md) 첫 줄 hosts: 의 도메인(다른 로그인 도메인 — Azure 의 microsoftonline.com 등). 손잡이(cdp.mjs login)가 칸이 있는 문서의 출처를 이것과 맞춰 보고, 메일함 호스트는 늘 거절 */
+const SLD = /^(co|or|go|ac|ne|re|pe|mil|hs|ms|es|sc|kg|com|net|org|gov|edu)$/;   // 국가 도메인 아래 2단(example.co.kr · example.com.au)
+function baseDomain(host) {
+  const h = String(host || '').toLowerCase().replace(/\.$/, '');
+  if (!h || /^[\d.]+$/.test(h) || h.includes(':')) return h;
+  const p = h.split('.');
+  if (p.length <= 2) return h;
+  return p.slice(p.length >= 3 && p[p.length - 1].length === 2 && SLD.test(p[p.length - 2]) ? -3 : -2).join('.');
+}
+function loginHosts(input) {
+  const site = (input && input.site) || {};
+  const out = new Set();
+  const d = baseDomain(site.host);
+  if (d) out.add(d);
+  for (const g of guideFiles(site.host)) for (const h of g.hosts) out.add(h);
+  return Array.from(out);
+}
 function mailStart(input) {
   const m = MAIL[input.mail];
   if (!m) return '';
@@ -163,4 +181,4 @@ function parse(input, out, manifest) {
   return { summary: str(o.summary, 200), item: str(o.item, 200), matched: str(o.matched, 200), howto: str(o.howto, LIMIT.howto), ref: str(o.ref, 80), files, missing };   // ref: 청구서 번호 — 구독 자동 청구가 같은 계정(앞부분)·같은 청구서 중복을 대조 (lib/sub-auto.js checkDoc, 2026-11-27)
 }
 
-module.exports = { clean, build, parse, mailStart, mailQuery, MAIL, guideFor, guideFiles, SYSTEM, DOC_HINT, KINDS, LIMIT, BLOCK_HOST };
+module.exports = { clean, build, parse, mailStart, mailQuery, MAIL, baseDomain, loginHosts, guideFor, guideFiles, SYSTEM, DOC_HINT, KINDS, LIMIT, BLOCK_HOST };
