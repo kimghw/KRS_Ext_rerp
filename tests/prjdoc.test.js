@@ -127,7 +127,7 @@ await test('mergeYear: 파일 없음 → 로컬로 문서를 만든다(remoteCha
   const L = D.fromLocalYear('P1', 1, localOf(), META);
   const m = D.mergeYear(L, null, 100000, '나');
   assert.strictEqual(m.remoteChanged, true);
-  assert.deepStrictEqual(m.localChanged, { budget: false, staff: false, research: false, changes: false, alias: false, support: false, project: false });
+  assert.deepStrictEqual(m.localChanged, { budget: false, exec: false, staff: false, research: false, changes: false, alias: false, support: false, project: false });
   assert.deepStrictEqual([m.year, m.doc.updatedAt, m.doc.updatedBy, m.doc.project.prjNm, m.doc.project.alias, m.doc.year], [1, '1970-01-01T00:01:40.000Z', '나', '과제1', 'SSCB', { n: 1, start: '2026-04', end: '2026-12' }]);
   assert.deepStrictEqual(m.doc.budget.map((r) => r.name), ['인건비', '연구활동비']);
   assert.ok(m.doc.research.every((r) => !('prjNo' in r) && !('linkBy' in r) && !('src' in r)), '문서의 기록에는 연결 칸이 없다');
@@ -322,7 +322,7 @@ await test('toLocalYear: 그 과제·연차 몫만 갈아 넣고 다른 연차·
     research: [D.cleanRec(rec('P1', 1, 'r3', 2)), D.cleanRec(rec('P1', 1, 'r0', 1, { id: '새것#1', name: '새것' }))],
     changes: [change('c15', '2026-10-03', '예산', 'ws', '1', '2')], updatedAt: new Date(7000).toISOString(), updatedBy: 'WS' });
   const m = D.mergeYear(L, R, 100000, '나');
-  assert.deepStrictEqual(m.localChanged, { budget: true, staff: true, research: true, changes: true, alias: true, support: false, project: true });
+  assert.deepStrictEqual(m.localChanged, { budget: true, exec: false, staff: true, research: true, changes: true, alias: true, support: false, project: true });
   const back = D.toLocalYear('P1', 1, local, m, { src: 'SSCB/1차년도.json' });
   // 사업비: P1@1 만 바뀜, P1@2 · P2@1 · 옛 키 P1 그대로(옛 키는 연차가 없어 이 연차 몫이 아님)
   assert.deepStrictEqual(Object.keys(back.staff.plans).sort(), ['P1', 'P1@1', 'P1@2', 'P2@1']);
@@ -378,6 +378,69 @@ await test('mergePlan · toLocalPlan: KRX_PLAN_SYNC.merge 그대로(id 별 ts·�
   const off = D.mergePlan(L, R, 100000, '나', { want: { plan: false } });
   assert.deepStrictEqual([off.doc.plan.items.map((e) => e.id), off.localChanged.plan, off.parts.plan, off.remoteChanged], [['a', 'g'], false, null, true], '과제명만 ERP 값으로 바뀜');
   assert.deepStrictEqual(D.toLocalPlan('P1', local, off).plan, { plans: local.plan.plans, del: local.plan.del });
+});
+
+/* 집행 현황(과제집행비율 표 — exec, 2026-12-04): 현재 연차 파일에만 · 시각 큰 쪽 · 내용이 같으면 파일 그대로(12시간 넘게 새로울 때만 씀) · 받으면 shareExec 몫 · 패널 덮기(overlayExec) */
+const EXEC = (at, appr, extra) => Object.assign({ at, by: '김거화', std: '10', bgtAmt: 120000000, apprAmt: appr, balAmt: 120000000 - appr, reqAmt: 0, rate: 1, unbilled: 0, pending: 0, exclNames: [],
+  items: [{ res: '', exp: '연구활동비', item: '', bgt: 43700000, appr, bal: 43700000 - appr, rate: 10, dir: true, psnl: false, excluded: false, secret: 'x' }] }, extra || {});
+await test('exec: normalizeExec 는 아는 칸만 · 비목 없고 시각 없으면 null · 현재 연차 파일에만 실림 · serialize 왕복', async () => {
+  assert.strictEqual(D.normalizeExec(null), null);
+  assert.strictEqual(D.normalizeExec({ items: [] }), null);
+  const e = D.normalizeExec(EXEC(5, 100));
+  assert.strictEqual(e.items[0].secret, undefined);
+  assert.deepStrictEqual([e.at, e.by, e.apprAmt, e.items[0].exp, e.items[0].dir], [5, '김거화', 100, '연구활동비', true]);
+  const local = Object.assign(localOf(), { exec: { P1: Object.assign({ n: 1 }, EXEC(5, 100)) } });
+  assert.strictEqual(D.fromLocalYear('P1', 1, local, META).exec.apprAmt, 100);
+  assert.strictEqual(D.fromLocalYear('P1', 2, local, META).exec, undefined, '다른 연차 파일에는 싣지 않음');
+  assert.strictEqual(D.fromLocalYear('P2', 1, local, META).exec, undefined);
+  const doc = D.mergeYear(D.fromLocalYear('P1', 1, local, META), null, 1000, '나').doc;
+  const keys = Object.keys(JSON.parse(D.serialize(doc)));
+  assert.ok(keys.indexOf('exec') === keys.indexOf('budget') + 1, 'budget 다음 차례');
+  assert.deepStrictEqual(D.parse(D.serialize(doc)).doc.exec, doc.exec);
+});
+await test('exec: mergeExec — 한쪽만 · 시각 큰 쪽 · 같은 내용은 파일 그대로(12시간 넘게 새로우면 씀)', async () => {
+  const H = D.EXEC_REFRESH_MS;
+  let m = D.mergeExec(EXEC(5, 100), null, false);
+  assert.deepStrictEqual([m.exec.at, m.localChanged, m.remoteChanged], [5, false, true]);
+  m = D.mergeExec(null, EXEC(5, 100), true);
+  assert.deepStrictEqual([m.exec.at, m.localChanged, m.remoteChanged], [5, true, false]);
+  m = D.mergeExec(EXEC(10, 200), EXEC(5, 100), true);
+  assert.deepStrictEqual([m.exec.apprAmt, m.localChanged, m.remoteChanged], [200, false, true]);
+  m = D.mergeExec(EXEC(5, 100), EXEC(10, 200), true);
+  assert.deepStrictEqual([m.exec.apprAmt, m.localChanged, m.remoteChanged], [200, true, false]);
+  m = D.mergeExec(EXEC(10, 100), EXEC(5, 100, { by: '홍' }), true);
+  assert.deepStrictEqual([m.exec.at, m.localChanged, m.remoteChanged], [5, false, false], '같은 내용 — 파일 그대로, 쓰지 않음');
+  m = D.mergeExec(EXEC(5 + H, 100), EXEC(5, 100), true);
+  assert.deepStrictEqual([m.exec.at, m.remoteChanged], [5 + H, true], '12시간 넘게 새로 확인 — 시각을 올려 씀');
+  m = D.mergeExec(EXEC(5, 100), EXEC(10, 100), true);
+  assert.deepStrictEqual([m.exec.at, m.localChanged, m.remoteChanged], [10, true, false], '같은 내용 · 파일이 새로움 — 시각만 받음');
+});
+await test('exec: mergeYear · toLocalYear — 받은 것은 { n, …exec } 로 · 끄면(want.exec false) 파일 그대로 · 로컬 집행 현황만 새로워도 씀', async () => {
+  const local = Object.assign(localOf(), { exec: { P1: Object.assign({ n: 1 }, EXEC(5, 100)) } });
+  const L = D.fromLocalYear('P1', 1, local, META);
+  const base = D.parse(D.serialize(D.mergeYear(L, null, 1000, '나').doc)).doc;
+  const R = Object.assign({}, base, { exec: EXEC(50, 300, { by: '홍길동' }) });
+  const m = D.mergeYear(L, R, 2000, '나');
+  assert.deepStrictEqual([m.localChanged.exec, m.remoteChanged, m.doc.exec.apprAmt], [true, false, 300]);
+  const back = D.toLocalYear('P1', 1, local, m);
+  assert.deepStrictEqual([back.exec.n, back.exec.at, back.exec.by, back.exec.apprAmt], [1, 50, '홍길동', 300]);
+  const off = D.mergeYear(L, R, 2000, '나', { want: { exec: false } });
+  assert.deepStrictEqual([off.localChanged.exec, off.parts.exec, off.doc.exec.apprAmt, off.remoteChanged], [false, null, 300, false]);
+  assert.strictEqual(D.toLocalYear('P1', 1, local, off).exec, null);
+  const newer = Object.assign({}, local, { exec: { P1: Object.assign({ n: 1 }, EXEC(90, 400)) } });
+  const m2 = D.mergeYear(D.fromLocalYear('P1', 1, newer, META), R, 3000, '나');
+  assert.deepStrictEqual([m2.localChanged.exec, m2.remoteChanged, m2.doc.exec.apprAmt, m2.doc.updatedBy], [false, true, 400, '나']);
+});
+await test('exec: overlayExec — 결과의 조회 시각보다 새로운 공유 값만 p.budget 으로(budgetShared) · 없으면 같은 객체', async () => {
+  const data = { ts: 100, staleSince: 50, projects: [{ prjNo: 'P1', budget: { items: [], apprAmt: 1 } }, { prjNo: 'P2', budget: { items: [], apprAmt: 2 } }] };
+  assert.strictEqual(D.overlayExec(data, {}), data);
+  assert.strictEqual(D.overlayExec(data, { P1: EXEC(40, 100) }), data, '남긴 결과(50)보다 오래됨');
+  const o = D.overlayExec(data, { P1: Object.assign({ n: 1 }, EXEC(60, 100)) });
+  assert.notStrictEqual(o, data);
+  assert.deepStrictEqual([o.projects[0].budget.apprAmt, o.projects[0].budget.at, o.projects[0].budgetShared, o.projects[1]], [100, undefined, { at: 60, by: '김거화' }, data.projects[1]]);
+  assert.strictEqual(D.overlayExec(o, { P1: EXEC(60, 100) }), o, '이미 단 공유 값과 같은 시각 — 그대로');
+  assert.strictEqual(D.overlayExec(o, { P1: EXEC(70, 150) }).projects[0].budget.apprAmt, 150, '더 새 공유 값');
+  assert.strictEqual(data.projects[0].budget.apprAmt, 1, '원본은 그대로');
 });
 
 console.log(`\n${n} passed${failed ? `, ${failed} failed` : ''}`);

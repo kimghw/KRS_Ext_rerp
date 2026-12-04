@@ -244,6 +244,30 @@ label.share-scope-opt { display: inline-flex; align-items: center; gap: 5px; mar
 .share-folder-row a.btn { display: inline-flex; align-items: center; text-decoration: none; }   /* 폴더 열기 링크를 옆 단추와 같은 꼴로 */
 #apprLineMgr { display: inline-flex; align-items: center; text-decoration: none; box-sizing: border-box; }   /* 개인결재선 설정 바로 가기 — 옆 단추와 같은 꼴 */
 #shareFolderStatus:not(:empty) { flex-basis: 100%; }
+/* 폴더 고르기 (#shareFolderPick — options.js shareBrowse, 2026-12-04) */
+.share-pick { margin-top: 10px; padding: 10px 12px; border: 1px solid #cfd9e8; border-radius: 9px; background: #fff; }
+.share-pick-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.share-pick-head select { max-width: 220px; min-height: 30px; font-size: 12px; }
+.share-pick-head .btn, .share-pick-foot .btn { min-height: 30px; padding: 3px 9px; font-size: 12px; }
+.share-pick-crumbs { flex: 1 1 200px; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.share-pick-crumbs button { border: 0; background: none; padding: 0 2px; color: #1a56c4; cursor: pointer; font: inherit; }
+.share-pick-crumbs button:hover { text-decoration: underline; }
+.share-pick-crumbs .sep { color: var(--muted); margin: 0 2px; }
+.share-pick-crumbs .cur { font-weight: 600; }
+.share-pick-note { font-size: 12px; margin: 6px 0 2px; }
+.share-pick-note:empty { display: none; }
+.share-pick-note.warn { color: #8a5a00; background: #fff8e1; border: 1px solid #ffe3a3; border-radius: 6px; padding: 4px 8px; }
+.share-pick-note.err { color: #b3261e; }
+.share-pick-list { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; margin: 6px 0; border: 1px solid #e6ebf2; border-radius: 7px; }
+.share-pick-list button { display: flex; justify-content: space-between; gap: 8px; text-align: left; border: 0; border-bottom: 1px solid #eef2f7; background: none; padding: 6px 10px; font-size: 12.5px; cursor: pointer; }
+.share-pick-list button:last-child { border-bottom: 0; }
+.share-pick-list button:hover { background: #f1f5fb; }
+.share-pick-list .n { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.share-pick-list .empty { padding: 8px 10px; color: var(--muted); font-size: 12px; }
+.share-pick-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.share-pick-foot input { flex: 0 1 180px; min-width: 120px; min-height: 30px; font-size: 12px; }
+.share-pick-or { color: var(--muted); font-size: 12px; }
+.share-pick-close { margin-left: auto; }
 .card .help.share-guide { display: block; padding: 12px 14px; margin: 6px 0 0; border-left: 3px solid #c8d9f5; border-radius: 0 8px 8px 0; background: var(--surface); line-height: 1.8; }
 .share-guide ol { margin: 4px 0 0; padding-left: 20px; }
 .share-guide li { margin: 2px 0; }

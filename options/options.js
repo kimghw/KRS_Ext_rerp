@@ -1875,13 +1875,71 @@ ${lines.length ? lines.join('\n') : d.names.join(', ')}`)) { setStatus(statusId,
       else if (countOf(r.files) != null) parts.push(`파일 ${countOf(r.files)}건`);
       if (ns != null) parts.push(`공유받은 폴더 ${ns}개`);
       if (nf == null && ns == null && r.message) parts.push(String(r.message));
-      if (r.exists === false) parts.push('폴더가 아직 없습니다 — 지금 동기화하면 만듭니다');
+      if (r.exists === false) parts.push(pickNewAt === savedFolder ? '새 폴더 — 지금 동기화하면 만듭니다' : '현재 폴더가 없습니다 — 아래에서 고르거나, 그대로 두면 지금 동기화 때 만듭니다');
       setShareProbe(parts.join(' · '), 'on');
       $('shareProbeState').title = [(shareFolderInfo && shareFolderInfo.path) || '', fnames.join(', ')].filter(Boolean).join('\n');
+      if (r.exists === false && pickNewAt !== savedFolder) shareBrowse({ folder: savedFolder });   // 현재 폴더가 없으면 고르기를 연다 — 있는 데까지 올라가 거기서
     } else {
       renderShareFolder();
       setShareProbe(shareFail(r, '연결 실패'), 'err', r && r.kind === 'auth' ? loginUrl() : '');
+      if (r && (r.kind === 'badurl' || r.kind === 'nofolder')) shareBrowse({ folder: savedFolder });   // 링크·주소를 못 풀면 내 OneDrive 에서 고르게
     }
+  });
+  /* 폴더 고르기 (2026-12-04 사용자 "이 링크 가지고.. 현재폴더가 없으면 선택할 수 있도록 해줘"): [폴더 선택] 또는 연결 확인에서 현재 폴더가 없을 때 열린다.
+   *   백그라운드 shareBrowse(읽기만) → { folder:{ path, url, root }, up, crumbs, folders:[{ name, url, itemCount }], missing(없던 경로 — 있는 데까지 올라옴), note, roots? }.
+   *   폴더를 누르면 그 안으로, [이 폴더로 선택] 은 칸에 그 폴더 주소를 넣고 연결 확인(저장), 새 폴더 이름은 지금 폴더 아래 경로를 칸에 넣는다(다음 동기화가 ensurePath 로 만듦) */
+  let pickCur = null, pickUp = '', pickBusy = 0, pickNewAt = null;   // pickNewAt: 새 폴더로 고른 칸 값 — 그 연결 확인의 "없음" 으로 고르기를 다시 열지 않게
+  const pickNote = (text, cls) => { const el = $('sharePickNote'); el.textContent = text || ''; el.className = 'share-pick-note' + (cls ? ` ${cls}` : ''); };
+  const pickShort = (path) => String(path || '').split('/').filter(Boolean).slice(-3).join(' / ');
+  async function shareBrowse(opts) {
+    opts = opts || {};
+    const seq = ++pickBusy;
+    $('shareFolderPick').hidden = false;
+    const wantRoots = !$('sharePickRoot').options.length;
+    pickNote('폴더를 읽는 중…');
+    $('btnSharePickUse').disabled = true;
+    let r = null;
+    try { r = await chrome.runtime.sendMessage(Object.assign({ type: 'shareBrowse', roots: wantRoots }, opts)); } catch (e) { r = null; }
+    if (seq !== pickBusy) return;   // 그사이 다른 폴더를 눌렀음
+    if (!r || !r.ok) { pickNote(shareFail(r, '폴더를 읽지 못했습니다'), 'err'); return; }
+    pickCur = r.folder; pickUp = r.up || '';
+    if (Array.isArray(r.roots) && r.roots.length) {
+      $('sharePickRoot').innerHTML = r.roots.map((x) => `<option value="${F.esc(x.url)}">${F.esc(x.owner ? `${x.name} — ${x.owner} (나와 공유)` : x.name)}</option>`).join('');
+    }
+    const sel = $('sharePickRoot');
+    const hit = Array.from(sel.options).find((o) => r.folder.url === o.value || r.folder.url.startsWith(`${o.value}/`));
+    if (hit) sel.value = hit.value; else sel.selectedIndex = -1;
+    const cr = r.crumbs || [];
+    $('sharePickCrumbs').innerHTML = cr.map((c, i) => i === cr.length - 1 ? `<span class="cur">${F.esc(c.name)}</span>` : `<button type="button" data-pick-url="${F.esc(c.url)}">${F.esc(c.name)}</button><span class="sep">/</span>`).join('');
+    $('btnSharePickUp').disabled = !pickUp;
+    const list = r.folders || [];
+    $('sharePickList').innerHTML = list.length
+      ? list.map((f) => `<button type="button" data-pick-url="${F.esc(f.url)}" title="이 폴더 안으로"><span>📁 ${F.esc(f.name)}</span><span class="n">${f.itemCount ? `${F.esc(String(f.itemCount))}개 항목` : '비어 있음'}</span></button>`).join('')
+      : '<div class="empty">하위 폴더가 없습니다 — 이 폴더를 고르거나 아래에 새 폴더 이름을 넣으세요</div>';
+    $('btnSharePickUse').disabled = false;
+    const notes = [];
+    if (r.missing) notes.push(`현재 폴더(${pickShort(r.missing)})가 없습니다 — 있는 폴더(${pickShort(r.folder.path)})에서 고르거나 새 폴더를 만드세요.`);
+    if (r.note) notes.push(r.note);
+    pickNote(notes.join(' '), notes.length ? 'warn' : '');
+  }
+  async function pickUse(url, isNew) {
+    $('plusFolder').value = url;
+    pickNewAt = isNew ? url : null;
+    $('shareFolderPick').hidden = true;
+    updateShareSummary(); renderShareFolder();
+    $('btnShareProbe').click();   // 저장 + 연결 확인
+  }
+  $('btnShareBrowse').addEventListener('click', () => { if (!$('shareFolderPick').hidden) { $('shareFolderPick').hidden = true; return; } shareBrowse({ folder: $('plusFolder').value.trim() }); });
+  $('btnSharePickClose').addEventListener('click', () => { $('shareFolderPick').hidden = true; });
+  $('btnSharePickUp').addEventListener('click', () => { if (pickUp) shareBrowse({ url: pickUp }); });
+  $('sharePickRoot').addEventListener('change', () => { const v = $('sharePickRoot').value; if (v) shareBrowse({ url: v }); });
+  $('shareFolderPick').addEventListener('click', (ev) => { const b = ev.target.closest('[data-pick-url]'); if (b) shareBrowse({ url: b.dataset.pickUrl }); });
+  $('btnSharePickUse').addEventListener('click', () => { if (pickCur && pickCur.url) pickUse(pickCur.url, false); });
+  $('btnSharePickNew').addEventListener('click', () => {
+    const name = $('sharePickNew').value.trim();
+    if (!pickCur || !pickCur.url) return;
+    if (!name || /[\\/:*?"<>|#%]/.test(name) || /^\.+$/.test(name)) { pickNote('새 폴더 이름에는 \\ / : * ? " < > | # % 를 쓸 수 없습니다', 'err'); return; }
+    pickUse(`${pickCur.url}/${encodeURIComponent(name)}`, true);
   });
   /* 주소 복사: 풀린 밑폴더의 viewUrl 을 이 페이지에서 복사(사용자 클릭 안이라 바로 됨). 아직 모르면 백그라운드 shareFolderCopy(폴더를 풀어 복사) → { ok, copied, url|viewUrl|folder } */
   $('btnShareFolderCopy').addEventListener('click', async () => {

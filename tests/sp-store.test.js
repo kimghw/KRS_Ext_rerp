@@ -1426,5 +1426,20 @@ await test('페이지 함수는 바깥 변수를 쓰지 않는다(직렬화 주�
   }
 });
 
+await test('parentCfg · crumbs: 문서함 뿌리까지만 위로(그 위는 null) · 경로 줄은 문서함부터 · 한글 이름은 칸마다 인코딩 (설정 [폴더 선택], 2026-12-04)', () => {
+  const c = SP.parseFolder('https://krclass-my.sharepoint.com/personal/kim_krs_co_kr/Documents/업무/shared');
+  const up = SP.parentCfg(c);
+  assert.strictEqual(up.folderPath, '/personal/kim_krs_co_kr/Documents/업무');
+  assert.strictEqual(up.url, 'https://krclass-my.sharepoint.com/personal/kim_krs_co_kr/Documents/%EC%97%85%EB%AC%B4');
+  const root = SP.parentCfg(up);
+  assert.strictEqual(root.folderPath, '/personal/kim_krs_co_kr/Documents');
+  assert.strictEqual(SP.parentCfg(root), null);
+  assert.deepStrictEqual(SP.crumbs(c).map((x) => x.name), ['Documents', '업무', 'shared']);
+  assert.strictEqual(SP.parseFolder(SP.crumbs(c)[1].url).folderPath, '/personal/kim_krs_co_kr/Documents/업무');
+  assert.deepStrictEqual(SP.crumbs(root).map((x) => x.path), ['/personal/kim_krs_co_kr/Documents']);
+  const team = SP.parseFolder('https://krclass.sharepoint.com/sites/RnD/Shared Documents/과제');
+  assert.deepStrictEqual([SP.parentCfg(team).folderPath, SP.parentCfg(SP.parentCfg(team))], ['/sites/RnD/Shared Documents', null]);
+});
+
 console.log(`\n${n} passed${failed ? `, ${failed} failed` : ''}`);
 })();

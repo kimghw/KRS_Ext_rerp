@@ -99,7 +99,8 @@ async function refresh(force, opts) {
         if (sso.ok) { data = await KRX_API.collect(settings, { freshMembership: full }); data.autoLogin = { ok: true, ts: sso.ts, ms: sso.ms }; }
         else { data.eclassLogin = sso.kind === 'eclass-login'; data.autoLogin = { ok: false, ts: sso.ts, kind: sso.kind, error: sso.error }; }
       }
-      data = KRX_API.keepOnDown(data, cache);   // R&D ERP 서버가 내려가(404·5xx) 빈 결과면 마지막 정상 결과를 남기고 오류 한 줄만 얹음 — 오류가 있으니 다음 열기·알람에 다시 조회 (2026-10-27 전 경로 404)
+      data = KRX_API.keepOnDown(data, cache);
+      if (data.error && data.staleSince) { try { data = KRX_PRJDOC.overlayExec(data, (await chrome.storage.local.get(SHARE_EXEC_KEY))[SHARE_EXEC_KEY]); } catch (e) {} }   // ERP 에 닿지 못해 마지막 결과를 보이는 중 — 공유 폴더에서 받아 둔 더 새 과제집행비율 표가 있으면 그것(p.budgetShared, 2026-12-04)   // R&D ERP 서버가 내려가(404·5xx) 빈 결과면 마지막 정상 결과를 남기고 오류 한 줄만 얹음 — 오류가 있으니 다음 열기·알람에 다시 조회 (2026-10-27 전 경로 404)
       full = false;   // 참여인력은 방금 다시 조회했으므로 이 뒤의 재조회(설정 변경·사번 감지)는 캐시로
       if (gen !== settingsGen) { force = true; continue; }   // 조회 중 설정이 바뀜(예: 과제 제외) → 이 결과는 캐시하지 않고 다시 조회
       if (data.memberFilter === 'no-id' && !data.loginRequired) {
@@ -690,6 +691,7 @@ const SHARE_INDEX_KEY = 'shareIndex';         // { [prjNo]: { base, folder, site
 const SHARE_CHANGES_KEY = 'shareChanges';     // { ['과제번호@연차']: [{ id, date, kind, item, before, after, reason, by, at, auto }] } — lib/staff-ui.js 가 적고 동기화가 연차 파일의 changes 칸과 합집합(id, at 차례, 최대 500)
 const SHARE_PROJECTS_KEY = 'shareProjects';   // { [prjNo]: { jobId, io, start, end, note, … } } — 연차 파일 project 칸 가운데 rERP 가 모르는 것(KRS WORKSPACE 몫 — start·end 는 과제 **전체** 연구기간)을 보존·표시용으로 (rERP 가 아는 prjNm·rspr 는 R&D ERP 값이 늘 이김;
                                               //   rERP 과제 목록의 stDt/endDt 는 현재 **연차** 기간이라 project.start/end 로 보내지 않고 loadLocal 의 projects[].stDt/endDt 로만 — lib/prjdoc.js yearSpan 용)
+const SHARE_EXEC_KEY = 'shareExec';           // { [prjNo]: { n(현재 연차), at(R&D ERP 를 조회한 때), by(조회한 사람), …집행 현황(lib/prjdoc.js normalizeExec) } } — 연차 파일 exec 칸에서 받은 과제집행비율 표(2026-12-04). R&D ERP 에 닿지 못해 마지막 결과를 보일 때 더 새로우면 그것으로(KRX_PRJDOC.overlayExec)
 const SHARE_SUPPORT_KEY = 'projectSupport';   // { [prjNo]: { people:[{ name, role, ref }], at } } — 행정지원(과제마다, 연차 아님). 사업비 관리 참여인력 카드에서 고치고 연차 파일 project.support · supportAt 로 KRS WORKSPACE 와 **양쪽이** 맞춤(supportAt 큰 쪽 — 2026-10-19 사용자 "행정지원은 서로 변경 가능하고")
 const SHARE_CHANGES_MAX = 500;
 const SHARE_PART_SVC = 'rtask_0008_t03_01_r001';   // 과제정보 › 참여인력 — 자동 공유할 사람 이름 (lib/staff.js rowsOfErp · byName, lib/staff-ui.js 와 같은 조회)
@@ -710,7 +712,7 @@ const shareStore = Object.assign(Object.create(null), KRX_SP, {
 });
 const SHARE_MISSING = { off: '"공유 (Plus)" 체크(팝업 아래 줄 또는 설정 › 공유 (Plus))', items: '설정 › 공유 (Plus) 의 전체 공유(자주 사용 가맹점) 또는 과제별 공유(예상 비용 · 연구내용 · 사업비 · 변경이력) 가운데 하나 이상 체크', project: '설정 › 공유 (Plus) › 과제별 공유 › 공유할 과제에서 이 과제 체크' };
 /* 무엇을 맞출지 — 설정 공유 (Plus) 탭의 체크. budget(예산 줄)은 사업비 체크와 함께, alias 는 늘 (prjdoc-sync 의 want) */
-const shareWant = (p) => ({ plan: p.planSync !== false, research: p.researchSync !== false, staff: p.staffSync !== false, budget: p.staffSync !== false, changes: p.changesSync !== false, alias: true, support: true });   // 행정지원도 별칭처럼 늘
+const shareWant = (p) => ({ plan: p.planSync !== false, exec: p.planSync !== false, research: p.researchSync !== false, staff: p.staffSync !== false, budget: p.staffSync !== false, changes: p.changesSync !== false, alias: true, support: true });   // exec: 과제집행비율 표(R&D ERP 자금현황)는 "예상 비용" 항목과 같이 — 같은 표의 두 몫   // 행정지원도 별칭처럼 늘
 const shareDriveHost = (p) => String((p && p.driveHost) || '').trim() || KRX_SETTINGS.DEFAULTS.plus.driveHost;
 const shareObj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 /* 예상 비용 파일 이름 — KRX_PRJDOC.planName(함수 또는 문자열), 없으면 기본 */
@@ -771,7 +773,7 @@ function shareMergeChanges(a, b) {
  *   stDt/endDt(RCH_ST_DT/RCH_END_DT, YYYYMMDD)는 R&D ERP 가 주는 **현재 연차** 기간이라(lib/rnd-api.js 가 ANL 이 가장 큰 행을 고름) 과제 전체 연구기간인 project.start/end 에 넣지 않는다 — 넣으면 연차가 바뀔 때마다 모든 연차 파일의 연구기간이 바뀌고
  *   두 rerp 사용자의 캐시 연차가 다르면 서로 번갈아 고친다(2026-10-18 검토). prjdoc 의 yearSpan(연차 기본 기간)에만 쓴다 */
 async function shareLoadLocal() {
-  const l = await chrome.storage.local.get([KRX_PLAN.KEY, KRX_PLAN.DKEY, KRX_STAFF.KEY, KRX_STAFF.DKEY, 'projectAliases', 'projectAliasesAt', SHARE_CHANGES_KEY, SHARE_PROJECTS_KEY, SHARE_SUPPORT_KEY, 'projectList', CACHE_KEY]);
+  const l = await chrome.storage.local.get([KRX_PLAN.KEY, KRX_PLAN.DKEY, KRX_STAFF.KEY, KRX_STAFF.DKEY, 'projectAliases', 'projectAliasesAt', SHARE_CHANGES_KEY, SHARE_PROJECTS_KEY, SHARE_SUPPORT_KEY, SHARE_EXEC_KEY, 'projectList', 'rndUser', CACHE_KEY]);
   const projects = {};
   for (const pr of ((l.projectList && l.projectList.projects) || []).concat(((l[CACHE_KEY] || {}).projects) || [])) {
     if (!pr || !pr.prjNo || projects[pr.prjNo]) continue;
@@ -791,8 +793,34 @@ async function shareLoadLocal() {
     aliasesAt: shareObj(l.projectAliasesAt),
     support: shareObj(l[SHARE_SUPPORT_KEY]),
     changes: shareObj(l[SHARE_CHANGES_KEY]),
+    exec: shareLocalExec(l[CACHE_KEY], shareObj(l[SHARE_EXEC_KEY]), projects, String((l.rndUser || {}).userNm || '')),
     projects
   };
+}
+/* 과제집행비율 표(패널 캐시의 p.budget — R&D ERP 자금현황 + 미청구)를 과제마다 { n(현재 연차 — 그 연차 파일에만 실림), at(조회한 때), by, …표 } 로. 받아 둔 공유 값(shareExec)이 더 새로우면 그것.
+ *   캐시가 남긴 결과(staleSince — ERP 에 닿지 못함)면 그 조회 시각, 공유 값으로 덮은 과제(budgetShared)는 그 값의 시각·사람 그대로(내가 조회한 것처럼 다시 올리지 않게). 연차를 모르면 싣지 않는다 */
+function shareLocalExec(cache, stored, projects, who) {
+  const out = {};
+  for (const [prj, e] of Object.entries(stored)) if (e && typeof e === 'object' && Number(e.n) >= 1) out[prj] = e;
+  const c = cache && typeof cache === 'object' && !cache.loginRequired ? cache : null;
+  const asOf = c ? Number(c.staleSince || c.ts) || 0 : 0;
+  for (const p of (c && Array.isArray(c.projects) ? c.projects : [])) {
+    const b = p && p.budget;
+    const n = Number((projects[p && p.prjNo] || {}).anl) || 0;
+    if (!b || !Array.isArray(b.items) || !b.items.length || !(n >= 1) || !asOf) continue;
+    const at = p.budgetShared ? Number(p.budgetShared.at) || 0 : asOf, by = p.budgetShared ? String(p.budgetShared.by || '') : who;
+    if (out[p.prjNo] && Number(out[p.prjNo].at) >= at) continue;
+    out[p.prjNo] = Object.assign({}, b, { n, at, by });
+  }
+  return out;
+}
+/* 받아 둔 공유 집행 현황으로 패널 캐시를 덮는다 — R&D ERP 에 닿지 못해 마지막 결과를 보이는 중(error + staleSince)일 때만. 패널은 storage 의 cache 변경을 듣고 다시 그린다 */
+async function shareOverlayCache() {
+  const l = await chrome.storage.local.get([CACHE_KEY, SHARE_EXEC_KEY]);
+  const c = l[CACHE_KEY];
+  if (!c || !c.error || !c.staleSince) return;
+  const o = KRX_PRJDOC.overlayExec(c, shareObj(l[SHARE_EXEC_KEY]));
+  if (o !== c) await chrome.storage.local.set({ [CACHE_KEY]: o });
 }
 /* prjdoc-sync 의 saveLocal(part, prj, data) — 그 과제 몫만 저장한다(다른 창이 같은 키의 다른 과제를 고치는 중일 수 있고, 백그라운드의 오래된 메모리로 덮지 않게 — lib/plan.js save 와 같은 까닭). data 의 모양은 느슨하게 받는다:
  *   'plan'     { plans, del } — plans 는 전체 맵({ prj: { key: [항목] } }) · 이 과제 몫({ key: [항목] }) · 또는 평면 목록 items. del 은 전체 묘비 맵({ id: { ts, prj } }) 또는 이 과제 몫 숫자 맵({ id: ts } — lib/plan-sync.js merge 가 주는 것; 빈 것도 이 과제 몫으로 봄)
@@ -894,6 +922,14 @@ async function shareSaveLocal(part, prj, data, names) {
     for (const [k, v] of Object.entries(data)) if (v !== undefined && v !== null && typeof v !== 'function') keep[k] = v;
     all[prj] = Object.assign({}, shareObj(all[prj]), keep);
     await chrome.storage.local.set({ [SHARE_PROJECTS_KEY]: all });
+    return;
+  }
+  if (part === 'exec') {   // 과제집행비율 표 — { n, at, by, …집행 현황 } (prjdoc toLocalYear 의 exec 칸). 받으면 ERP 에 닿지 못하는 중인 패널 캐시도 덮는다
+    const e = isObj(data) ? KRX_PRJDOC.normalizeExec(data) : null;
+    if (!e || !(Number(data.n) >= 1)) return;
+    const cur = (await chrome.storage.local.get(SHARE_EXEC_KEY))[SHARE_EXEC_KEY];
+    await chrome.storage.local.set({ [SHARE_EXEC_KEY]: Object.assign({}, shareObj(cur), { [prj]: Object.assign({ n: Number(data.n) }, e) }) });
+    try { await shareOverlayCache(); } catch (e2) {}
     return;
   }
   if (part === 'support') {   // 행정지원 — { people, at } (prjdoc toLocalYear 의 support 칸) 또는 사람 목록만(그러면 지금 시각). 빈 목록은 그 과제 칸을 지움
@@ -1244,6 +1280,55 @@ async function shareProbe(msg) {
     const list = (folders || []).map((f) => ({ name: String(f.name || ''), path: String(f.path || ''), itemCount: Number(f.itemCount) || 0, modified: String(f.modified || '') }));
     return { ok: true, folder: { path: cfg.folderPath, viewUrl: cfg.viewUrl || '', url: shareFolderUrl(cfg) }, folders: list, count: list.length, exists: folders !== null, mine, shared: shared ? shared.length : 0, sharedFolders: shared || [], sharedKnown,
       message: folders === null ? '밑폴더가 아직 없습니다 — 지금 동기화하면 만듭니다' : `연결됨 · 과제 폴더 ${list.length}개${shared !== null ? ` · 나와 공유 ${shared.length}개` : ''}${sharedKnown ? ` (그중 동기화 대상 ${sharedKnown}개)` : ''}` };
+  } catch (e) { const d = describeShare(e); return shareFail(d.kind, d.message); }
+}
+/* 설정 › 공유 폴더 [폴더 선택] (2026-12-04 사용자 "이 링크 가지고.. 현재폴더가 없으면 선택할 수 있도록 해줘"): 폴더 하나를 열어 하위 폴더 목록을 준다 — 쓰지 않고 읽기만(확장 출처 GET, 브라우저 SharePoint 로그인).
+ *   msg.url 이 있으면 그 폴더(parseFolder), 없으면 칸의 주소(msg.folder — 비면 설정 plus.folder; 공유 링크면 redirect 를 따라 풂)를 풀고, 그 폴더가 **없으면 있는 데까지 위로** 올라가 missing 에 없던 경로를 적는다.
+ *   주소를 못 풀면(badurl — 지워진 링크 등) 내 OneDrive 문서함에서 시작하고 note 에 까닭. msg.roots 면 시작점 목록(내 OneDrive · 나와 공유의 폴더)도.
+ *   → { ok, folder:{ path, url, viewUrl, name, root(문서함 뿌리) }, up(위 폴더 주소 | ''), crumbs:[{ name, path, url }], folders:[{ name, url, itemCount }], missing, note, roots?:[{ name, url, owner }] } | { ok:false, kind, message } */
+async function shareBrowse(msg) {
+  msg = msg || {};
+  const p = (await KRX_SETTINGS.load()).plus || {};
+  const driveHost = shareDriveHost(p), io = { fetch: spFetch };
+  const myRoot = async () => { const my = await KRX_SP.resolveMyFolder({ fetch: spFetch, driveHost, name: SHARE_BASE_NAME }); const c = KRX_SP.parseFolder(my.origin + my.libPath.split('/').map(encodeURIComponent).join('/')); c.mine = true; return c; };
+  try {
+    let cfg = null, note = '', missing = '';
+    if (msg.url) cfg = KRX_SP.parseFolder(String(msg.url));
+    else {
+      const input = String(msg.folder != null ? msg.folder : (p.folder || '')).trim();
+      try { cfg = await KRX_SP.resolveFolder(input, { fetch: spFetch, driveHost, name: SHARE_BASE_NAME }); }
+      catch (e) { if (e && (e.kind === 'auth' || e.kind === 'offline')) throw e; note = `${(e && e.message) || e} — 내 OneDrive 에서 고르세요`; }
+      if (!cfg) cfg = await myRoot();
+    }
+    let folders = null, denied = null;
+    for (let i = 0; i < 20 && folders === null; i++) {
+      try { folders = await shareStore.listFolders(cfg, io); }
+      catch (e) {
+        // 없는 폴더는 보통 nofolder(Exists:false)지만 두 단 넘게 없는 경로는 SharePoint 가 403 을 준다(2026-12-04 실측) — 위로 올라가 보고, 위도 다 403 이면 그때 로그인 문제로
+        if (!(e && (e.kind === 'nofolder' || e.kind === 'auth'))) throw e;
+        if (e.kind === 'auth' && !denied) denied = e;
+        if (!missing) missing = cfg.folderPath;
+        const up = KRX_SP.parentCfg(cfg);
+        if (!up) { if (denied) throw denied; folders = []; break; }
+        cfg = up;
+      }
+    }
+    if (missing && denied) note = [note, '현재 폴더가 없거나 볼 권한이 없습니다'].filter(Boolean).join(' · ');
+    const up = KRX_SP.parentCfg(cfg);
+    const out = { ok: true, folder: { path: cfg.folderPath, url: shareFolderUrl(cfg), viewUrl: cfg.viewUrl || '', name: cfg.name || '', root: cfg.folderPath === cfg.libPath }, up: up ? up.url : '',
+      crumbs: KRX_SP.crumbs(cfg), folders: (folders || []).map((f) => ({ name: String(f.name || ''), url: cfg.origin + String(f.path || '').split('/').map(encodeURIComponent).join('/'), itemCount: Number(f.itemCount) || 0 })).sort((a, b) => a.name.localeCompare(b.name, 'ko')),
+      missing, note };
+    if (msg.roots) {
+      const roots = [];
+      try { const r = await myRoot(); roots.push({ name: '내 OneDrive', url: shareFolderUrl(r), owner: '' }); } catch (e) {}
+      const lib = KRX_SP.crumbs(cfg)[0];   // 내 OneDrive 를 못 찾았거나(me/drive 403 — 테넌트 정책) 다른 문서함이면 지금 연 폴더의 문서함 뿌리도
+      if (lib && !roots.some((x) => x.url === lib.url)) roots.push({ name: cfg.personal ? `OneDrive 문서 (${cfg.sitePath.split('/').pop()})` : `문서함 ${lib.name} (${cfg.sitePath.split('/').pop()})`, url: lib.url, owner: '' });
+      try {
+        for (const f of (await shareStore.sharedWithMe({}, { driveHost })) || []) if (f && f.folder && f.cfg && roots.length < 60) roots.push({ name: String(f.name || ''), url: shareFolderUrl(f.cfg), owner: String(f.ownerName || '') });
+      } catch (e) {}
+      out.roots = roots;
+    }
+    return out;
   } catch (e) { const d = describeShare(e); return shareFail(d.kind, d.message); }
 }
 /* 클립보드 쓰기: 서비스워커는 클립보드에 못 쓰므로 오프스크린 문서(offscreen/offscreen.html, reason CLIPBOARD)를 띄워 execCommand('copy') 로 쓴다.
@@ -1797,6 +1882,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'planSync': return await shareSync(String(msg.reason || 'manual'), { prjNo: msg.prjNo ? String(msg.prjNo) : '' });   // 공유 (Plus): 과제별 공유 파일과 맞춤 (구름/저장 아이콘 manual+prjNo · 패널 열 때 load · 설정/팝업 지금 동기화 manual). 이름은 옛 planSync 그대로 — 패널·설정이 보냄
       case 'planSyncQueue': queueShareSync(String(msg.reason || 'edit')); return { ok: true };   // 항목 편집 뒤 4초 모아서
       case 'shareProbe': return await shareProbe(msg);                                      // 설정 페이지 "연결 확인" — base 풀기(msg.folder 가 있으면 저장 전 칸 값) + 과제 폴더 목록 + 나와 공유 → { ok, folder, folders, count, shared, mine } / 로그인 필요(auth)
+      case 'shareBrowse': return await shareBrowse(msg);                                    // 설정 › 공유 폴더 [폴더 선택]: 폴더의 하위 폴더 목록(없는 폴더면 있는 데까지 위로) — 읽기만
       case 'shareFolderCopy': case 'planExport': return await shareFolderCopy(msg);        // 패널 ⬆ · 사업비 관리 · 설정 [주소 복사]: base(또는 prjNo 의 과제 폴더 · file 이면 예상비용.json) 주소를 클립보드에 (planExport 는 옛 이름)
       case 'sitesShare': return await shareSitesFolder(msg);                              // 설정 › 자주 사용 가맹점 [동료에게 공유]: common 폴더를 공유할 과제(prjNos)의 참여연구원에게 읽기로 (dry 면 이름만)
       case 'shareFolderPeople': return await shareFolderPeople(msg);                       // 사업비 관리·설정 [참여연구원에게 공유]: 과제 폴더를 사람들(names 또는 참여인력 전부)에게 편집 공유 → { ok, share:{ shared, ambiguous, notFound } }
