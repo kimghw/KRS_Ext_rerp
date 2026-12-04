@@ -57,6 +57,8 @@ function updateBadge(data) {
  * 탭을 열지 않고 백그라운드 fetch 만으로 끝나며(0.5초 안팎), 새 JSESSIONID 는 브라우저 쿠키 저장소에 들어가므로 열려 있는 ERP 탭도 같이 살아난다. 비밀번호·UID·SID 는 저장하지 않는다.
  * 동시 호출은 하나로 합친다. 반환 { ok:true, ts, ms, url } | { ok:false, ts, ms, kind, error } — kind 'eclass-login' 은 eClass 세션이 없어 사용자가 eClass 에 로그인해야 하는 경우 */
 const RND_SSO_RETRY_MS = 60000;   // "로그인 필요"로 끝난 캐시를 다시 조회(→ SSO 재시도)하기까지의 최소 간격
+const RND_SSO_ECLASS_RETRY_MS = 10000;   // 그 원인이 eClass 세션 없음(eclassLogin)이면 — 브라우저를 막 켜 eClass 에 로그인하는 사이에 조회가 돌아 남은 경우가 대부분이라 짧게.
+                                         // eClass 홈(content/eclass.js, 로그인한 뒤에만 열리는 화면)에서 온 조회는 간격 없이 바로 다시 (2026-12-04 사용자 "로그인이 되어 있는데도 왜 로그인이 필요하다 하지")
 let rndSsoInflight = null;
 async function rndAutoLogin() {
   if (rndSsoInflight) return rndSsoInflight;
@@ -83,12 +85,17 @@ async function refresh(force, opts) {
       KRX_LLM.probe((settings.help || {}).url, false).then((st) => { if (!st.ok) helpAutoStart('refresh').catch(() => {}); return st.ok && st.git ? KRX_GIT.check(st.url, false) : KRX_GIT.offline(st.url, st.ok ? '이전 버전 Help 서버' : st.error); }).catch(() => {});   // 서버가 없으면 자동 실행(helpAutoStart — 네이티브 실행기, 2026-11-27)   // LLM(Help 서버) 연결 상태 → storage.local.llmStatus (패널의 찾아오기 버튼·설정 페이지가 봄). 30초 안이면 마지막 결과. 이어서 GitHub 새 커밋 확인(lib/gitsync.js → storage.local.gitStatus, 10분 안이면 마지막 결과) — 서버가 없거나 이전 버전이면 제목 줄 업데이트 단추를 숨김 (2026-10-23)
       const ttl = Math.max(1, KRX_FMT.num(settings.refreshMinutes) || 10) * 60000;
       // 오류로 끝난 결과(예: 재로드 직후 일시적 네트워크 오류)는 TTL 과 상관없이 다시 조회.
-      // "로그인 필요"로 끝난 결과도 자동 로그인이 켜져 있으면 RND_SSO_RETRY_MS 뒤부터 다시 조회 — eClass 에 로그인하고 돌아오면 다음 패널 열기/알람에서 SSO 로 이어진다 (실패해도 요청 2개라 가벼움)
-      const retryLogin = !!(cache && cache.loginRequired && settings.rndAutoLogin !== false && Date.now() - cache.ts >= RND_SSO_RETRY_MS);
+      // "로그인 필요"로 끝난 결과도 자동 로그인이 켜져 있으면 RND_SSO_RETRY_MS(eClass 세션 없음이 원인이면 RND_SSO_ECLASS_RETRY_MS, eClass 홈에서 열면 바로) 뒤부터 다시 조회 — eClass 에 로그인하고 돌아오면 다음 패널 열기/알람에서 SSO 로 이어진다 (실패해도 요청 2개라 가벼움)
+      const loginGap = !(cache && cache.eclassLogin) ? RND_SSO_RETRY_MS : (opts && opts.eclassHome) ? 0 : RND_SSO_ECLASS_RETRY_MS;
+      const retryLogin = !!(cache && cache.loginRequired && settings.rndAutoLogin !== false && Date.now() - (cache.ts || 0) >= loginGap);
       if (!force && cache && cache.ts && !cache.error && !retryLogin && Date.now() - cache.ts < ttl) { updateBadge(cache); return cache; }
       let data = await KRX_API.collect(settings, { freshMembership: full });
       if (data.loginRequired && settings.rndAutoLogin !== false) {   // 세션이 풀림 → eClass SSO 로 다시 로그인한 뒤 한 번 더 조회 (rndAutoLogin). eClass 도 풀려 있으면 eclassLogin 으로 안내
-        const sso = await rndAutoLogin();
+        let sso = await rndAutoLogin();
+        for (let i = 0; !sso.ok && sso.kind === 'eclass-login' && opts && opts.eclassHome && i < 2; i++) {   // eClass 홈이 떴는데 loginCheck 가 비었음 = 로그인 직후 세션이 아직 자리 잡기 전 → 잠깐 뒤 다시
+          await new Promise((r) => setTimeout(r, 3000));
+          sso = await rndAutoLogin();
+        }
         if (sso.ok) { data = await KRX_API.collect(settings, { freshMembership: full }); data.autoLogin = { ok: true, ts: sso.ts, ms: sso.ms }; }
         else { data.eclassLogin = sso.kind === 'eclass-login'; data.autoLogin = { ok: false, ts: sso.ts, kind: sso.kind, error: sso.error }; }
       }
@@ -1783,7 +1790,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'apprLines': return await apprLineList();   // 설정 › 과제 선택의 위임전결(결재선) 칸: 내 R&D ERP 저장 결재선 목록 (2026-12-02)
       case 'apprUserSearch': return await apprUserSearch(msg.name);   // 설정 › 과제 선택의 앞·뒤 결재자 찾기 (2026-12-02)
       case 'apprLineMake': return await apprLineMake(msg);   // 약칭 결재선 자동 생성: 설정 [약칭 결재선 만들기](dry 로 먼저 보이고) · 결의서 신청에서 약칭 결재선이 없을 때(content/rnd-claim.js) (2026-12-02)
-      case 'getData': return await refresh(!!msg.force, { full: !!msg.full });   // full: 참여인력 캐시도 건너뜀 (↻)
+      case 'getData': return await refresh(!!msg.force, { full: !!msg.full, eclassHome: !!(msg.eclassHome && sender && sender.tab && /^https:\/\/eclass\.krs\.co\.kr\//.test(sender.url || '')) });   // full: 참여인력 캐시도 건너뜀 (↻) · eclassHome: eClass 홈 화면(로그인된 뒤에만 열림)에서 온 조회 — "eClass 로그인 필요" 캐시면 바로 SSO 재시도
       case 'planSync': return await shareSync(String(msg.reason || 'manual'), { prjNo: msg.prjNo ? String(msg.prjNo) : '' });   // 공유 (Plus): 과제별 공유 파일과 맞춤 (구름/저장 아이콘 manual+prjNo · 패널 열 때 load · 설정/팝업 지금 동기화 manual). 이름은 옛 planSync 그대로 — 패널·설정이 보냄
       case 'planSyncQueue': queueShareSync(String(msg.reason || 'edit')); return { ok: true };   // 항목 편집 뒤 4초 모아서
       case 'shareProbe': return await shareProbe(msg);                                      // 설정 페이지 "연결 확인" — base 풀기(msg.folder 가 있으면 저장 전 칸 값) + 과제 폴더 목록 + 나와 공유 → { ok, folder, folders, count, shared, mine } / 로그인 필요(auth)
