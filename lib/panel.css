@@ -102,6 +102,8 @@ a.krext-chip:hover { filter: brightness(.94); }
 .krext-warn { color: #8a5a00; background: #fff8e1; border: 1px solid #ffe3a3; }
 .krext-msg { padding: 8px 10px; border-radius: 8px; background: #f3f5f8; margin: 4px 0 8px; font-size: 12px; }
 .krext-msg.krext-err { background: #fdecec; border: 1px solid #f5c2c2; }
+.krext-msg.krext-stale { line-height: 1.5; }   /* R&D ERP 접속 안 됨 — 이전 기록 알림 (render.js staleNotice, 2026-12-04) */
+.krext-stale-line { font-size: 11px; color: #8a5a00; background: #fff8e1; border: 1px solid #ffe3a3; border-radius: 6px; padding: 2px 8px; margin: 2px 0 4px; }
 .krext-prj-list { border: 1px solid #e3eaf3; border-radius: 8px; overflow: hidden; background: #fff; container-type: inline-size; container-name: krext-projects; }
 @container krext-projects (max-width: 420px) {
   .krext-panel.krext-inline .krext-prj-nm { white-space: nowrap; }   /* 좁은 삽입 패널에서 과제명이 한 글자씩 세로로 늘어나지 않게 */

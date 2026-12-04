@@ -314,8 +314,26 @@
         <a id="shareFolderOpen" class="btn" href="#" target="_blank" rel="noopener" hidden title="현재 공유 폴더를 OneDrive에서 엽니다">폴더 열기 ↗</a>
         <button type="button" id="btnShareFolderCopy" class="btn" title="현재 공유 폴더의 주소를 복사합니다">주소 복사</button>
         <button type="button" id="btnShareOrgLink" class="btn" title="회사 계정으로 열고 편집할 수 있는 조직 내 링크를 만들어 복사합니다">조직 내 편집 링크 복사</button>
+        <button type="button" id="btnShareBrowse" class="btn" title="OneDrive 의 폴더를 둘러보고 공유 폴더로 고릅니다 — 현재 폴더가 없으면 있는 데까지 올라가 거기서 보여 줍니다">폴더 선택</button>
       </div>
       <span id="shareFolderStatus" class="status" role="status"></span>
+    </div>
+    <!-- 폴더 고르기 (2026-12-04 사용자 "이 링크 가지고.. 현재폴더가 없으면 선택할 수 있도록 해줘") — options.js shareBrowse · background.js shareBrowse(읽기만) -->
+    <div id="shareFolderPick" class="share-pick" hidden>
+      <div class="share-pick-head">
+        <select id="sharePickRoot" title="시작할 곳 — 내 OneDrive 또는 나와 공유된 폴더"></select>
+        <button type="button" id="btnSharePickUp" class="btn" title="한 단 위 폴더로">↑ 위로</button>
+        <span id="sharePickCrumbs" class="share-pick-crumbs"></span>
+        <button type="button" id="btnSharePickClose" class="btn share-pick-close" title="닫기">닫기</button>
+      </div>
+      <div id="sharePickNote" class="share-pick-note" role="status"></div>
+      <div id="sharePickList" class="share-pick-list"></div>
+      <div class="share-pick-foot">
+        <button type="button" id="btnSharePickUse" class="btn primary">이 폴더로 선택</button>
+        <span class="share-pick-or">또는 여기에 새 폴더</span>
+        <input type="text" id="sharePickNew" placeholder="새 폴더 이름 (예: shared)" spellcheck="false" autocomplete="off">
+        <button type="button" id="btnSharePickNew" class="btn" title="이 폴더 아래에 새 폴더를 공유 폴더로 정합니다 — 다음 동기화 때 만들어집니다">새 폴더로 선택</button>
+      </div>
     </div>
     <details class="share-details"><summary>폴더 설정과 WORKSPACE 연동 안내</summary><div class="share-help-text"><p>비우면 내 OneDrive 의 <b>문서/업무/shared</b>(없으면 만듦)가 밑폴더가 되고 과제 폴더는 그 아래에 생깁니다. 다른 폴더를 쓰려면 OneDrive 나 문서함에서 연 뒤 주소창의 주소(<code>…/onedrive.aspx?id=…</code> · <code>…/Forms/AllItems.aspx?id=…</code>), 폴더 경로(<code>https://krclass-my.sharepoint.com/personal/…/Documents/업무/shared</code>), 공유 링크(<code>https://…sharepoint.com/:f:/…</code>) 중 어느 것이든 됩니다. 바꾼 뒤 <b>저장</b>하거나 <b>연결 확인</b>을 누르면 저장됩니다. <b>KRS WORKSPACE</b> 는 이 칸의 값을 저절로 따릅니다 — 그쪽 R&amp;D 설정 › 공유 (SharePoint) 의 공유 폴더 칸이 비어 있으면 이 확장에 물어 같은 밑폴더를 씁니다(그쪽 칸에 값을 넣으면 그것이 이김).</p><p>켜 두면 확장이 내 OneDrive 의 <b>문서/업무/shared</b> 밑에 과제마다 폴더(이름은 <b>과제 약칭 → 없으면 Job Id → 없으면 과제번호</b>)를 만들고, 그 안에 연차마다 <code>n차년도.json</code> 하나(과제 정보 · 사업비 예산 줄 · 참여연구원 참여율·지급액 계획 · 연구내용 기록 · 변경이력)와 <code>예상비용.json</code> 하나(모든 연차의 과제집행비율 예상 비용 — 연차에 걸치는 항목이 두 파일에 나뉘지 않게 따로)를 둡니다. 패널·팝업을 열 때와 항목을 바꾼 4초 뒤, 자동 갱신 때 저절로 맞춥니다.
       파일은 이 브라우저가 <b>SharePoint(OneDrive)에 로그인돼 있는 것만으로</b> 읽고 씁니다 — 서버·앱 등록·별도 로그인이 없습니다. 쓸 때는 SharePoint 탭을 잠깐(최소화된 창에) 열어 그 안에서 저장하고 닫습니다.

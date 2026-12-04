@@ -64,13 +64,16 @@ const settings = () => Object.assign({}, KRX_SETTINGS.DEFAULTS, { onlyMyProjects
     assert.strictEqual(again.downAt, 3000);
     assert.deepStrictEqual(again.projects, [{ prjNo: 'A' }]);
   });
-  await test('keepOnDown: down 이 아니거나 남길 것이 없으면 그대로', async () => {
+  await test('keepOnDown: down·network 가 아니거나 남길 것이 없으면 그대로 (network 는 남김)', async () => {
     const down = { ts: 2000, error: 'x', errorKind: 'down', projects: [] };
     assert.strictEqual(API.keepOnDown(down, null), down);
     assert.strictEqual(API.keepOnDown(down, { ts: 1, projects: [] }), down);                                   // 남길 과제 없음
     assert.strictEqual(API.keepOnDown(down, { ts: 1, loginRequired: true, projects: [{ prjNo: 'A' }] }), down);  // 로그인 필요였던 결과
     assert.strictEqual(API.keepOnDown(down, { ts: 1, error: '다른 오류', projects: [{ prjNo: 'A' }] }), down);  // 다른 오류로 끝난 결과
     const other = { ts: 2000, error: 'JSON 파싱 실패', errorKind: 'badresponse', projects: [] };
+    const net = { ts: 2000, error: '네트워크 오류: Failed to fetch', errorKind: 'network', projects: [] };   // 사외망 등 R&D ERP 에 닿지 못함 (2026-12-04) — 남김
+    const keptNet = API.keepOnDown(net, { ts: 1, projects: [{ prjNo: 'A' }] });
+    assert.deepStrictEqual([keptNet.projects, keptNet.errorKind, keptNet.staleSince, keptNet.error], [[{ prjNo: 'A' }], 'network', 1, net.error]);
     assert.strictEqual(API.keepOnDown(other, { ts: 1, projects: [{ prjNo: 'A' }] }), other);
     const ok = { ts: 2000, error: null, projects: [{ prjNo: 'B' }] };
     assert.strictEqual(API.keepOnDown(ok, { ts: 1, projects: [{ prjNo: 'A' }] }), ok);
