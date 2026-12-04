@@ -25,6 +25,7 @@
   let settings = null;
   try { settings = await KRX_SETTINGS.load(); } catch (e) {}
   if (settings && settings.eclassPanel === false) {
+    try { const p = chrome.runtime.sendMessage({ type: 'getData', eclassHome: true }); if (p && p.catch) p.catch(() => {}); } catch (e) {}   // 패널은 안 보여도 eClass 로그인이 됐음을 알려 "eClass 로그인 필요" 캐시(배지·사이드 패널)를 바로 풀게
     const saved = await waitPanelOn();
     if (document.getElementById('krext-panel')) return;
     try { settings = KRX_SETTINGS.merge(KRX_SETTINGS.DEFAULTS, saved); } catch (e) { settings = saved; }
@@ -211,7 +212,7 @@
     if (!alive()) { state.loading = false; draw(); showStale(); return; }
     state.loading = true; state.fatal = null; draw();
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'getData', force: !!force, full: !!force });   // ↻: 참여인력(계상률) 캐시(2시간)도 건너뛰고 다시 조회
+      const res = await chrome.runtime.sendMessage({ type: 'getData', force: !!force, full: !!force, eclassHome: true });   // ↻: 참여인력(계상률) 캐시(2시간)도 건너뛰고 다시 조회 · eclassHome: 이 화면은 eClass 에 로그인돼 있어야 열리므로 "eClass 로그인 필요" 캐시면 바로 SSO 재시도 (background.js refresh)
       if (res && (res.ts || !res.error)) state.data = res; else state.fatal = (res && res.error) || '응답 없음';   // ts 가 있으면 조회 결과(조회 오류는 그 안의 error 로 한 번만 — popup.js 와 같음)
     } catch (e) {
       const msg = String((e && e.message) || e);
