@@ -110,6 +110,25 @@ test('표: 비목 머리글에 복사 단추(plan-yaml), 인건비 밑에 "남�
   assert.ok(!host.innerHTML.includes('krext-bgt-auto'), '끄면 자동 줄 없음');
 });
 
+test('이월금(2026-12-04 "예산에 .. 올해 예산 이고, 예산잔액은 이월 포함 … 내용 복사할때도 이월금은 알 수 있게"): 표의 예산 칸은 올해 예산 + 밑에 +이월, 잔액·집행비율은 이월 포함 예산액 그대로, YAML 은 예산·이월·예산액', async () => {
+  const p = project();
+  const act = p.budget.items[4];   // 연구활동비 예산액 600,000 = 올해 450,000 + 이월 150,000
+  Object.assign(act, { cary: 150000, inter: 0, calcBgt: 450000 });
+  const host = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], classList: { toggle() {}, add() {}, remove() {}, contains: () => false }, style: {}, dataset: {} };
+  const state = { data: { settings: {}, projects: [p], projectCount: 1 }, section: 'budget', view: 'project', expanded: new Set([p.prjNo]), plans: {}, planShown: new Set(), mode: 'popup' };
+  R.render(host, state);
+  const h = host.innerHTML;
+  assert.ok(/<td class="krext-num">450,000<span class="krext-bgt-cary"[^>]*>\+이월 150,000<\/span><\/td><td class="krext-num">450,000<\/td>/.test(h), '연구활동비: 예산 칸 올해 450,000 + 이월, 잔액 칸은 ERP 잔액(이월 포함) 450,000');
+  assert.ok(/<tr class="krext-bgt-total"><td>합계[^]*?<td class="krext-num" title="올해 예산 7,450,000 \+ 이월 150,000 = 예산액 7,600,000">7,450,000<span class="krext-bgt-cary"/.test(h), '합계 예산 칸도 올해 + 이월');
+  assert.ok(!/학생인건비[^]*?5,000,000<span class="krext-bgt-cary"/.test(h.split('연구활동비')[0]), '이월 없는 비목에는 표시 없음');
+  const Y = await import(pathToFileURL(path.join(root, 'vendor/yaml/index.js')).href);
+  const o = Y.parse(P.yamlOf(p, plans(), {}));
+  const by = Object.fromEntries(o.비목.map((x) => [x.비목, x]));
+  assert.deepStrictEqual([by.연구활동비.예산, by.연구활동비.이월, by.연구활동비.예산액, by.연구활동비.예산잔액, by.연구활동비.집행비율], [450000, 150000, 600000, 450000, 25]);
+  assert.deepStrictEqual([by.연구재료비.예산, '이월' in by.연구재료비, '예산액' in by.연구재료비], [1000000, false, false], '이월 없는 비목은 예산 하나');
+  assert.deepStrictEqual([o.합계.예산, o.합계.이월, o.합계.예산액], [7450000, 150000, 7600000]);
+});
+
 (async () => {
   for (const [name, fn] of queue) {
     n++;
