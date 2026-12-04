@@ -331,7 +331,8 @@ function pageFind(a) {   // 번호 → 요소 (같은 출처 프레임 안까지
       try { if (el.select) el.select(); } catch (e) {}
       try { if (el.isContentEditable) { const r = d.createRange(); r.selectNodeContents(el); const s = d.getSelection(); s.removeAllRanges(); s.addRange(r); } } catch (e) {}
       if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.value) { try { el.setSelectionRange(0, el.value.length); } catch (e) { el.value = ''; } }
-      return { ok: true, tag: el.tagName.toLowerCase(), type: el.type || '' };
+      let origin = ''; try { origin = String(d.defaultView.origin || ''); } catch (e) {}   // 칸이 있는 문서의 출처(같은 출처 하위 프레임·about:blank 프레임도 그 문서 기준) — login 이 맞춰 봄
+      return { ok: true, tag: el.tagName.toLowerCase(), type: el.type || '', origin };
     }
     if (a.op === 'value') return { ok: true, value: el.value == null ? el.innerText : el.value, type: el.type || '' };
     if (a.op === 'setvalue') {   // insertText 가 먹지 않는 칸: 값 직접 + input/change
@@ -563,9 +564,10 @@ async function cmdClick(ref) {
   if (note) say(note);
   await afterAction(before);
 }
-async function insert(ref, text, quiet) {
+async function insert(ref, text, quiet, guard) {
   const f = await find(ref, 'focus');
   if (f.type === 'file') die('파일 칸은 다룰 수 없습니다');
+  if (guard) guard(f);   // login: 포커스를 준 그 칸의 문서 출처를 넣기 직전에 검사
   await C.send('Input.insertText', { text }, S);   // 포커스가 있는 프레임으로 간다
   await sleep(120);
   const v = await find(ref, 'value');
@@ -573,17 +575,37 @@ async function insert(ref, text, quiet) {
   if (!quiet) say(`[${ref}] 에 넣었습니다`);
 }
 function refuseSecret(args) { const pw = pwOf(); if (pw && args.some((a) => String(a).includes(pw))) die('비밀번호는 인자로 넘길 수 없습니다 — login 명령을 쓰세요'); }
+/* 등록한 아이디·비밀번호를 이 출처의 칸에 넣어도 되는지 (2026-12-03 보안 검토 — 메일함이나 영수증 링크가 데려간 다른 사이트의 로그인 화면에 가맹점 비밀번호가 들어가지 않게).
+ * origin: 칸이 있는 문서의 출처 · sec: 비밀 파일 { hosts: 허용 로그인 도메인(site-fetch/prompt.js loginHosts), site: 가맹점 주소 } · fallbackSite: hosts 가 없을 때 그 주소의 호스트만.
+ * 허용 = https(가맹점 주소가 http 면 http 도) 이고 호스트가 허용 도메인이거나 그 하위 도메인, 메일함 호스트가 아님 → { ok, host, why } */
+const MAIL_HOSTS = /^(mail\.google\.com|inbox\.google\.com|outlook\.office\.com|outlook\.office365\.com|outlook\.cloud\.microsoft|outlook\.live\.com|mail\.naver\.com|mail\.daum\.net)$/i;
+export function loginAllowed(origin, sec, fallbackSite) {
+  let u;
+  try { u = new URL(String(origin || '')); } catch (e) { return { ok: false, host: '', why: '칸이 있는 문서의 출처를 알 수 없습니다' }; }
+  const host = u.hostname.toLowerCase().replace(/\.$/, '');
+  const siteUrl = String((sec && sec.site) || fallbackSite || '');
+  let siteProto = 'https:'; try { siteProto = new URL(siteUrl).protocol; } catch (e) {}
+  if (!host || !(u.protocol === 'https:' || (u.protocol === 'http:' && siteProto === 'http:'))) return { ok: false, host, why: `${u.protocol}//${host} 는 로그인 정보를 넣을 수 있는 주소가 아닙니다` };
+  if (MAIL_HOSTS.test(host)) return { ok: false, host, why: `${host} 는 메일함이라 가맹점 로그인 정보를 넣지 않습니다` };
+  let hosts = Array.isArray(sec && sec.hosts) ? sec.hosts.map((h) => String(h || '').toLowerCase().trim()).filter(Boolean) : [];
+  if (!hosts.length) { try { hosts = [new URL(siteUrl).hostname.toLowerCase().replace(/^www\./, '')]; } catch (e) {} }
+  if (!hosts.some((h) => host === h || host.endsWith('.' + h))) return { ok: false, host, why: `${host} 는 이 가맹점의 로그인 주소(${hosts.join(', ') || '없음'})가 아닙니다` };
+  return { ok: true, host, why: '' };
+}
 async function cmdLogin(idRef, pwRef) {
   const s = getSecret();
   if (!s.id && !s.pw) die('등록된 아이디·비밀번호가 없습니다 — 사용자가 열린 Chrome 창에서 직접 로그인해야 합니다(waitfor 로 기다리거나 missing 에 "로그인 정보 없음")');
   await current();
+  const guard = (ref) => (f) => { const g = loginAllowed(f.origin, s, state.site); if (!g.ok) die(`[${ref}] 에 넣지 않았습니다 — ${g.why}. 가맹점 사이트의 로그인 화면에서만 login 을 씁니다(아니면 waitfor 로 사용자가 직접 로그인)`); };
   const done = [];
-  if (idRef && idRef !== '-') { if (!s.id) die('등록된 아이디가 없습니다'); await insert(idRef, String(s.id), true); done.push(`아이디 → [${idRef}]`); }
+  if (idRef && idRef !== '-') { if (!s.id) die('등록된 아이디가 없습니다'); await insert(idRef, String(s.id), true, guard(idRef)); done.push(`아이디 → [${idRef}]`); }
   if (pwRef && pwRef !== '-') {
     if (!s.pw) die('등록된 비밀번호가 없습니다');
-    const f = await find(pwRef, 'focus');
-    if (f.type !== 'password') die(`[${pwRef}] 는 비밀번호 칸(type=password)이 아닙니다 (${f.tag}${f.type ? ' type=' + f.type : ''})`);
-    await insert(pwRef, String(s.pw), true); done.push(`비밀번호 → [${pwRef}]`);
+    await insert(pwRef, String(s.pw), true, (f) => {
+      if (f.type !== 'password') die(`[${pwRef}] 는 비밀번호 칸(type=password)이 아닙니다 (${f.tag}${f.type ? ' type=' + f.type : ''})`);
+      guard(pwRef)(f);
+    });
+    done.push(`비밀번호 → [${pwRef}]`);
   }
   if (!done.length) die('넣을 칸 번호를 주세요 (login <아이디칸> <비밀번호칸>)');
   say(`${done.join(', ')} 넣었습니다 (값은 보이지 않음). 이제 로그인 버튼을 click 하거나 key Enter`);
@@ -707,12 +729,41 @@ async function cmdCapture(kind, note) {
   const x = record(kind, buf, ext, { how: 'capture', url: info.u, title: info.t, note });
   say(`저장: ${x.file} (${kb(x.bytes)}, ${w}×${h}px${cs.height > CAPTURE_MAX_H ? ` — 너무 길어 위에서 ${CAPTURE_MAX_H}px 까지` : ''}${vv && cs.height <= vv.clientHeight + 4 ? ' — 문서가 스크롤되지 않는 화면이면 보이는 부분만 찍혔을 수 있음(shot 으로 확인)' : ''})`);
 }
-/* 내려받기 지켜보기: trigger() 를 부른 뒤 Browser.downloadWillBegin → completed 를 기다려 out/dl/<guid> 를 서류로 저장 */
+/* 이 작업 탭의 프레임 id: 작업 탭(과 그 탭이 연 탭 — 메인 프레임 id = targetId) · 지금 탭의 프레임 트리 · 붙은 다른 출처 프레임 */
+async function myFrameIds() {
+  const s = new Set();
+  try { for (const t of await myTabs()) s.add(t.targetId); } catch (e) {}
+  for (const k of FR.keys()) s.add(k);
+  try {
+    const walk = (n) => { if (!n) return; if (n.frame && n.frame.id) s.add(n.frame.id); for (const c of n.childFrames || []) walk(c); };
+    walk((await C.send('Page.getFrameTree', {}, S, 5000)).frameTree);
+  } catch (e) {}
+  return s;
+}
+/* 내려받기 지켜보기: trigger() 를 부른 뒤 Browser.downloadWillBegin → completed 를 기다려 out/dl/<guid> 를 서류로 저장.
+ * 이 작업 탭에서 시작한 내려받기만 (2026-12-03 검토 P1 — 같은 브라우저의 다른 탭에서 사용자가 받은 파일을 증빙으로 가져가고 지우던 것):
+ * 디버그 포트 Chrome 은 Browser.downloadWillBegin 의 frameId 가 이 작업 탭의 프레임인 것만, 확장 중계는 확장(lib/fetch-relay.js)이 이미 가려 frameId 없이 보낸 것만 */
 async function viaDownload(kind, trigger, note) {
   fs.mkdirSync(DL, { recursive: true });
   let begin = null, doneGuid = '', donePath = '', failed = '';
-  C.on('Browser.downloadWillBegin', (p) => { if (!begin) begin = p; });
-  C.on('Browser.downloadProgress', (p) => { if (begin && p.guid === begin.guid) { if (p.state === 'completed') { doneGuid = p.guid; donePath = p.filePath || ''; if (p.suggestedFilename) begin.suggestedFilename = p.suggestedFilename; } else if (p.state === 'canceled') failed = '내려받기가 취소됐습니다'; } });   // filePath: 확장 중계는 사용자 내려받기 폴더에 받음 (옮겨 담고 지움)
+  const begins = [], prog = new Map(), skipped = [];
+  C.on('Browser.downloadWillBegin', (p) => { begins.push(p); });
+  C.on('Browser.downloadProgress', (p) => { if (p.state === 'completed' || p.state === 'canceled') prog.set(p.guid, p); });   // filePath: 확장 중계는 사용자 내려받기 폴더에 받음 (옮겨 담고 지움)
+  const pick = async () => {
+    if (begin || !begins.length) return;
+    const mine = C.relay ? null : await myFrameIds();
+    while (!begin && begins.length) {
+      const p = begins.shift();
+      if (C.relay ? !p.frameId : (p.frameId && mine.has(p.frameId))) begin = p;
+      else skipped.push(p.suggestedFilename || p.url || p.guid);
+    }
+  };
+  const check = () => {
+    const p = begin && prog.get(begin.guid);
+    if (!p) return;
+    if (p.state === 'completed') { doneGuid = p.guid; donePath = p.filePath || ''; if (p.suggestedFilename) begin.suggestedFilename = p.suggestedFilename; }
+    else failed = '내려받기가 취소됐습니다';
+  };
   await C.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: DL, eventsEnabled: true });
   let page = '';
   try { page = await evaluate(() => location.href, null, 3000); } catch (e) {}
@@ -720,7 +771,8 @@ async function viaDownload(kind, trigger, note) {
   try {
     await trigger();
     const t0 = Date.now();
-    while (!doneGuid && !failed && Date.now() - t0 < 90000) { await sleep(300); if (!begin && Date.now() - t0 > 30000) break; }   // 서버가 PDF 를 만든 뒤 내려받기가 시작되는 사이트(Azure 인보이스 등)가 있어 시작은 30초까지 기다림
+    while (!doneGuid && !failed && Date.now() - t0 < 90000) { await sleep(300); await pick(); check(); if (!begin && Date.now() - t0 > 30000) break; }   // 서버가 PDF 를 만든 뒤 내려받기가 시작되는 사이트(Azure 인보이스 등)가 있어 시작은 30초까지 기다림
+    if (skipped.length) say(`이 작업 탭이 아닌 곳의 내려받기는 건너뜀(지우지 않음${C.relay ? '' : ` — 받는 동안 내려받기 위치가 바뀌어 ${DL} 에 남음`}): ${skipped.map((x) => clip(String(x), 80)).join(', ')}`);
     if (!begin) return false;
     if (failed || !doneGuid) die(failed || '내려받기가 90초 안에 끝나지 않았습니다');
     const src = donePath || path.join(DL, begin.guid);

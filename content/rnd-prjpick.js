@@ -5,7 +5,10 @@
  * 화면 콜백(params.RTN_FUNC, 기본 uf_rcomm_0009_01Params)에 넘긴다 — 팝업에서 행을 고르고 확인한 것과 같은 결과가 바로 적용된다. 돋보기·Enter 로 여는 기존 팝업 조회는 그대로.
  * 화면이 다른 경로로 과제를 정하면(메인화면 과제현황에서 과제명 클릭 → 과제정보 PRJ_NO 딥링크, 패널 딥링크, 팝업 선택) hidden/readonly #PRJ_NO 를 1초마다 보고
  * 드롭다운을 그 과제로 맞추고 입력란에 과제명을 적어 둔다 (목록에 없는 과제는 "현재: …" 항목으로).
- * 화면 요소 ID 는 쓰지 않고 라벨 문구(th 에 "과제명"/"과제번호")와 돋보기 버튼 class 로 칸을 찾는다. 설정 prjPicker(기본 켜짐)로 끈다. */
+ * 화면 요소 ID 는 쓰지 않고 라벨 문구(th 에 "과제명"/"과제번호")와 돋보기 버튼 class 로 칸을 찾는다. 설정 prjPicker(기본 켜짐)로 끈다.
+ * 화면 사이 연계(설정 prjLink, 기본 켜짐 — 2026-12-04 사용자 "'내 참여 과제' 가 선택했을때 연계가 안되네"): 한 화면에서 과제가 정해지면(드롭다운·팝업·메인화면 딥링크)
+ * storage.local.prjLink = { prjNo, prjNm, ts } 에 두고, 드롭다운이 붙은 다른 화면(같은 ERP 의 다른 탭·다른 브라우저 탭)이 **보이게 될 때** 같은 과제를 같은 길(onPick)로 적용한다.
+ * 그 화면이 연계보다 나중에 스스로 고른 과제는 그대로 두고, 청구 화면(rexpe_*)은 과제가 비어 있을 때만 채운다(작성 중인 청구서를 다른 과제로 바꾸지 않게). */
 (() => {
   if (window.__krextPrjPick) return;
   window.__krextPrjPick = true;
@@ -23,10 +26,17 @@
 
   /* ---------- 상태 ---------- */
   let enabled = true;
+  let linkOn = true;          // 설정 prjLink — 화면 사이 과제 연계
+  let link = null;            // storage.local.prjLink: { prjNo, prjNm, ts }
+  const LINK_KEY = 'prjLink';
+  const urlPrjNo = (() => { try { return String(new URLSearchParams(location.search).get('PRJ_NO') || '').trim(); } catch (e) { return ''; } })();
+  const FILL_ONLY = /^\/rexpe_/i.test(location.pathname);   // 연구비관리(청구서 작성 등): 과제가 비어 있을 때만 연계로 채운다
+  // ERP 가 자기 창에서 window.open 으로 띄운 창(과제 검색 팝업 등)은 연계를 받지 않는다 — eClass 가 연 ERP 본 창은 opener 가 다른 호스트라 해당 없음
+  const IS_POPUP = (() => { try { const o = window.top.opener; return !!o && o.location.host === location.host; } catch (e) { return false; } })();
   let projects = [];          // storage.local.projectList.projects: [{ prjNo, prjNm, rspr, anl, status, stDt, endDt }]
   let listTs = 0;
   let listRequested = false;
-  const rows = [];            // { btn, input, sel, prjNoEl, lastPrjNo, extra, origWidth }
+  const rows = [];            // { btn, input, sel, prjNoEl, lastPrjNo, extra, origWidth, mountedAt, changedAt, linkSeen, busy }
   let scanTimer = null, pollTimer = null, observer = null, observeUntil = 0;
   let seq = 0;
   const waiters = new Map();  // 선택 적용 요청 id → 결과 콜백
@@ -60,7 +70,7 @@
 
   /* ---------- 설정 / 목록 ---------- */
   async function loadCfg() {
-    try { const s = await S.load(); enabled = s.prjPicker !== false; } catch (e) { enabled = true; }   // 확장 컨텍스트가 사라진 경우 등
+    try { const s = await S.load(); enabled = s.prjPicker !== false; linkOn = s.prjLink !== false; } catch (e) { enabled = true; linkOn = true; }   // 확장 컨텍스트가 사라진 경우 등
     if (stopped) return;
     if (!enabled) teardownUi(); else scheduleScan();
   }
@@ -77,8 +87,21 @@
     }
     for (const r of rows) render(r);
   }
+  async function loadLink() {
+    try { const v = (await chrome.storage.local.get(LINK_KEY))[LINK_KEY]; link = (v && v.prjNo) ? v : null; } catch (e) { link = null; }
+    tick();
+  }
+  /* 이 화면에서 정해진 과제를 다른 화면에 알린다 (이미 같은 과제면 쓰지 않음 — 연계로 적용한 것이 되돌아 퍼지지 않게) */
+  function publish(prjNo, prjNm) {
+    if (!linkOn || !prjNo || (link && link.prjNo === prjNo)) return;
+    link = { prjNo, prjNm: prjNm || '', ts: Date.now() };
+    for (const r of rows) r.linkSeen = link.ts;   // 이 프레임의 칸은 이미 이 과제
+    try { const p = chrome.storage.local.set({ [LINK_KEY]: link }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+    log('연계 알림:', prjNo, prjNm);
+  }
   try {
     chrome.storage.onChanged.addListener((ch, area) => {
+      if (area === 'local' && ch[LINK_KEY]) { const v = ch[LINK_KEY].newValue; link = (v && v.prjNo) ? v : null; tick(); }
       if (area === 'local' && ch.projectList) loadList();
       if ((area === 'sync' || area === 'local') && ch.settings) loadCfg();
     });
@@ -137,7 +160,7 @@
     sel.className = SEL_CLASS;
     sel.style.height = h + 'px';
     try { sel.style.verticalAlign = getComputedStyle(c.input).verticalAlign || 'baseline'; } catch (e) {}
-    const r = { btn: c.btn, input: c.input, sel, prjNoEl: findPrjNoEl(c), lastPrjNo: null, extra: null, origWidth: c.input.style.width };
+    const r = { btn: c.btn, input: c.input, sel, prjNoEl: findPrjNoEl(c), lastPrjNo: null, extra: null, origWidth: c.input.style.width, mountedAt: Date.now(), changedAt: 0, linkSeen: 0, busy: false };
     const w = c.input.style.width;
     if (inW >= 420 && /^\d+(\.\d+)?%$/.test(w)) {
       // 넓은 칸(과제정보·참여인력신청·청구서: 입력란 90~98%): 입력란 폭의 45%(최대 300px)를 드롭다운에 주고 입력란을 그만큼 줄여 같은 줄에
@@ -179,10 +202,14 @@
     if (!el || !el.isConnected) return;
     const v = String(el.value || '').trim();
     if (v === r.lastPrjNo) return;
+    const first = r.lastPrjNo === null;
     r.lastPrjNo = v;
+    r.changedAt = Date.now();
     if (!v) { r.extra = null; render(r); r.sel.value = ''; return; }
     const p = projects.find((x) => x.prjNo === v);
     const nm = (p && p.prjNm) || hiddenName(v);
+    // 화면이 스스로 정한 과제(팝업 선택·딥링크)를 다른 화면에 알린다. 붙일 때 이미 있던 과제는 이 화면 주소가 그 과제로 연 것일 때만(확장을 다시 올렸을 때 옛 탭들이 서로 덮지 않게)
+    if (!first || v === urlPrjNo) publish(v, nm);
     r.extra = p ? null : { prjNo: v, prjNm: nm };
     render(r);
     r.sel.value = v;
@@ -194,7 +221,12 @@
     if (!prjNo) return;
     const p = projects.find((x) => x.prjNo === prjNo) || (r.extra && r.extra.prjNo === prjNo ? r.extra : null);
     if (!p) return;
+    await applyPick(r, p, false);
+  }
+  /* 과제 적용 (드롭다운 선택 · 연계 공통). linked 면 다른 화면에서 정한 과제를 이어 받는 것 */
+  async function applyPick(r, p, linked) {
     if (p.prjNm) r.input.value = p.prjNm;   // 화면 처리기가 SEARCH_NM 으로 읽고, 가로채기가 안 되면 팝업의 검색어가 된다
+    r.busy = true;
     r.sel.disabled = true;
     r.sel.classList.add('krext-busy');
     const id = 'p' + (++seq) + '_' + Date.now().toString(36);
@@ -204,10 +236,34 @@
       try { r.btn.dispatchEvent(new CustomEvent('krext-prj-pick', { bubbles: true, detail: JSON.stringify({ id, prjNo: p.prjNo, prjNm: p.prjNm || '' }) })); }
       catch (e) { clearTimeout(timer); waiters.delete(id); resolve({ ok: false, error: String((e && e.message) || e) }); }
     });
+    r.busy = false;
     r.sel.disabled = false;
     r.sel.classList.remove('krext-busy');
-    if (res.ok) { r.lastPrjNo = p.prjNo; toast(`과제 적용: ${res.prjNm || p.prjNm || p.prjNo}`); log('적용', res); }
-    else { toast('과제 드롭다운: ' + (res.error || '적용 실패'), 5000); log('실패', res); }
+    if (res.ok) {
+      r.lastPrjNo = p.prjNo; r.changedAt = Date.now();
+      r.sel.value = p.prjNo;
+      toast(`${linked ? '과제 연계' : '과제 적용'}: ${res.prjNm || p.prjNm || p.prjNo}`);
+      log(linked ? '연계 적용' : '적용', res);
+      if (!linked) publish(p.prjNo, res.prjNm || p.prjNm);
+    } else { toast((linked ? '과제 연계: ' : '과제 드롭다운: ') + (res.error || '적용 실패'), 5000); log('실패', res); }
+  }
+  /* 다른 화면에서 정한 과제(link)를 이 칸에 적용할지 — 칸이 보일 때(그 탭으로 왔을 때)만, 한 번의 연계에 한 번 */
+  function linkCheck(r) {
+    if (!linkOn || IS_POPUP || !link || !link.prjNo || r.busy || r.linkSeen === link.ts) return;
+    if (!r.input.offsetWidth) return;                              // 숨은 탭 — 그 탭으로 오면
+    if (Date.now() - r.mountedAt < 1500) return;                   // 화면 스크립트가 버튼 처리기를 붙일 때까지
+    if (document.activeElement === r.input) return;                // 입력 중
+    const seen = () => { r.linkSeen = link.ts; };
+    if (!r.prjNoEl || !r.prjNoEl.isConnected) return seen();      // 지금 과제를 알 수 없는 화면
+    const cur = String(r.prjNoEl.value || '').trim();
+    if (cur === link.prjNo) return seen();
+    if (urlPrjNo && link.ts < r.mountedAt) return seen();          // 과제를 지정해 연 화면(메인화면 과제현황 등) — 그 뒤에 정한 과제만 따른다
+    if (cur && r.changedAt > link.ts) return seen();               // 이 화면이 나중에 스스로 고른 과제
+    if (cur && FILL_ONLY) return seen();                           // 청구 화면은 비어 있을 때만
+    seen();
+    const p = projects.find((x) => x.prjNo === link.prjNo) || { prjNo: link.prjNo, prjNm: link.prjNm || '' };
+    log('연계:', cur || '(없음)', '→', link.prjNo);
+    applyPick(r, p, true);
   }
   document.addEventListener('krext-prj-pick-result', (ev) => {
     let r = null;
@@ -223,6 +279,7 @@
       const r = rows[i];
       if (!r.sel.isConnected || !r.input.isConnected) { rows.splice(i, 1); continue; }   // 화면이 다시 그려짐 → 다음 스캔에서 새로 붙임
       syncRow(r);
+      linkCheck(r);
     }
   }
   let retryTimer = null;
@@ -257,6 +314,6 @@
     if (t) t.remove();
   }
 
-  const start = () => { if (stopped) return; loadCfg(); loadList(); startObserver(); };
+  const start = () => { if (stopped) return; loadCfg(); loadList(); loadLink(); startObserver(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

@@ -112,3 +112,33 @@ export async function attach(target) {
     close: () => { try { ws.close(); } catch { /* 이미 닫힘 */ } },
   };
 }
+
+/**
+ * 브라우저 전체에 붙는다(/json/version 의 webSocketDebuggerUrl) — Target.* 처럼 탭 하나가 아닌 명령과, flatten 세션(sessionId)으로 탭 안의 명령을 보낸다.
+ * @returns {Promise<{ send: (method: string, params?: object, sessionId?: string, ms?: number) => Promise<object>, close: () => void }>}
+ */
+export async function browser() {
+  const v = await version();
+  const ws = new WebSocket(v.webSocketDebuggerUrl);
+  await new Promise((res, rej) => {
+    ws.onopen = res;
+    ws.onerror = () => rej(new Error('브라우저 CDP 소켓을 열지 못했습니다.'));
+    setTimeout(() => rej(new Error('브라우저 CDP 소켓이 10초 안에 열리지 않았습니다.')), 10000);
+  });
+  const pending = new Map();
+  let seq = 0;
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (!msg.id || !pending.has(msg.id)) return;
+    const { res, rej } = pending.get(msg.id);
+    pending.delete(msg.id);
+    if (msg.error) rej(new Error(msg.error.message)); else res(msg.result);
+  };
+  const send = (method, params = {}, sessionId, ms = 20000) => new Promise((res, rej) => {
+    const id = ++seq;
+    pending.set(id, { res, rej });
+    ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    setTimeout(() => { if (pending.delete(id)) rej(new Error(`${method} 가 ${ms / 1000}초 안에 응답하지 않았습니다.`)); }, ms);
+  });
+  return { send, close: () => { try { ws.close(); } catch { /* 이미 닫힘 */ } } };
+}

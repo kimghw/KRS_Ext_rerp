@@ -30,7 +30,7 @@ argument-hint: "<가맹점 블록 또는 가맹점 이름> [요청 한 줄]"
 1. 요청 JSON 을 임시 폴더(스크래치, 없으면 `%TEMP%`)에 만들고 — 형식은 README "단독 실행"(`{ site: { label, url, kind, docs, hint, howto, browser }, tx: { shop, amount, usedDate } }`), 비밀번호는 파일에 넣지 않는다 — `node site-fetch/run.js 요청.json --out site-fetch-out/<영문 이름>` 으로 한 번 돌린다. 진행 줄 · 결과 JSON(`matched` · `howto` · `missing` · `cost` · `seconds`) · 받은 파일을 보고 어디서 헤맸는지 찾는다.
    - 로그인: `site.browser`(로그인해 둔 Chrome)나 서버 기본 브라우저(`site-fetch/local.json`)의 세션을 쓴다. 로그인이 필요한데 정보가 없으면(헤드리스 Help 서버에서는 아이디·비밀번호를 받지 않음) 작업 창이 남으니 "열린 Chrome 창에서 로그인한 뒤 다시 요청" 이라고 답하고 끝낸다. 대화형 Claude Code 에서 사용자가 직접 넣을 때만 환경 변수 `KRX_FETCH_ID` · `KRX_FETCH_PW`.
    - 시험은 한 거래로 두세 번까지. Opus 로 한 번에 보통 $0.1~0.8, 1~7분.
-2. `site-fetch/sites/<영문 이름>.md` 를 만들거나 고친다. 첫 줄 `hosts: <사이트 도메인>, <로그인 도메인>`, 둘째 줄 `[이름] 출처: … (YYYY-MM-DD 실측)`, 그 아래 한 줄씩:
+2. `site-fetch/sites/<영문 이름>.md` 를 만들거나 고친다. 첫 줄 `hosts: <사이트 도메인>, <로그인 도메인>`(로그인 화면이 다른 도메인이면 꼭 — `login` 은 가맹점 주소의 등록 도메인과 이 줄의 도메인 칸에만 아이디·비밀번호를 넣는다), 둘째 줄 `[이름] 출처: … (YYYY-MM-DD 실측)`, 그 아래 한 줄씩:
    로그인(칸 · 추가 인증) · 구매/결제 내역 주소와 행에서 날짜·금액·주문번호를 읽는 법 · 필요 서류마다 어디서 어떻게 저장하는지(`download` · `saveurl` · `pdf` · `capture`) · 함정(내려받기 지연, 다른 출처 iframe, 없는 주소 404, 해외 결제 금액 차이, 사이트가 주지 않는 서류).
    "사이트가 주지 않는다" 고 적기 전에 마이페이지의 탭·필터 칩 안쪽까지 보고, 목록이 늦게 그려지는(SPA) 화면은 `wait` 뒤 `look` 한다 — 2026-10-22 인프런 수강확인증(내 학습 › 수료증 탭의 필터)을 놓쳐 캡처로 대신했던 일.
 3. 다시 `run.js` 로 돌려 필요 서류가 모두 나오는지(사이트가 주지 않는 것은 `missing` 이유와 함께) 확인하고, 결과·걸린 시간·비용을 `site-fetch/README.md` 의 실제 시험 표에 한 줄 더한다.

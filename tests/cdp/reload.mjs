@@ -21,13 +21,15 @@
 // 남겨 두므로 전에 쌓인 것은 먼저 찍고 비운 뒤 리로드한다 — 그래서 리로드 뒤에 보이는 건 전부 새 오류다.
 //
 // 리로드 뒤 열린 탭: background.js 의 onInstalled 가 eClass 홈 탭은 새로고침하고 열린 R&D ERP·HR 탭에는 브리지·청구서 도우미·HR 스크립트를
-// 다시 넣으므로 손댈 것이 없다. 툴바 팝업·사이드 패널·설정 페이지는 리로드로 닫힌다 — 다시 열면 된다.
+// 다시 넣으므로 손댈 것이 없다. 툴바 팝업·설정 페이지는 리로드로 닫힌다 — 다시 열면 된다. 사이드 패널은 리로드 전에 열려 있던 창마다 다시 연다
+// (2026-12-03 사용자 "확장 갱신하고 다시 동일한 사이드 패널 띄울 수 있잖아? 이미 cdp 로 되어 있다면" — openSidePanels · reopenSidePanels: 확장의 페이지를
+// 뒤 탭으로 잠깐 열어 userGesture 로 chrome.sidePanel.open 을 부르고 닫는다 — sidePanel.open 은 사용자 동작이 있어야 해서).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { version, targets, newTab, closeTab, attach, PORT } from './cdp.mjs';
+import { version, targets, newTab, closeTab, attach, browser, PORT } from './cdp.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** 저장소 뿌리 — 확장이 읽는 파일들이 여기 있고, chrome://extensions 의 경로와 이것을 견준다. */
@@ -173,7 +175,14 @@ const writeStamp = (s) => fs.writeFileSync(STAMP, JSON.stringify(s) + '\n');
 /** 리로드 결과를 한 토막 말로. */
 function reloadSaid(r, why) {
   const problems = [r.loadError && `LOAD ERROR ${r.loadError}`, ...r.manifestErrors.map((m) => `manifest: ${m}`), ...r.runtimeErrors.map((m) => `runtime: ${m}`)].filter(Boolean);
-  return `확장 다시 올림(${why}) — ${r.state}${r.pathNote ? ` ${r.pathNote}` : ''}${problems.length ? ', ' + problems.join(' | ').slice(0, 500) : ', 오류 없음'}`;
+  return `확장 다시 올림(${why}) — ${r.state}${r.pathNote ? ` ${r.pathNote}` : ''}${problems.length ? ', ' + problems.join(' | ').slice(0, 500) : ', 오류 없음'}${panelSaid(r)}`;
+}
+
+/** 사이드 패널을 다시 연 결과 한 토막 — 열려 있지 않았으면 빈 글. */
+function panelSaid(r) {
+  const p = r.panels;
+  if (!p || !p.windows.length) return '';
+  return p.reopened === p.windows.length ? `, 사이드 패널 다시 엶(${p.reopened}창)` : `, 사이드 패널 ${p.windows.length}창 중 ${p.reopened}창만 다시 엶${p.error ? ` — ${clip(p.error, 120)}` : ''}`;
 }
 
 /** 훅이 부르는 길 — 바뀐 게 있을 때만 올리고, Claude Code 에 보일 한 줄(systemMessage)을 돌려준다. null 이면 조용히 지나간다. */
@@ -256,6 +265,19 @@ export function pickExtension(list, { id, root = ROOT, name = EXT_NAME } = {}) {
  * @returns {Promise<{ id: string, state: string, via: string, loadError: string|null, manifestErrors: string[], runtimeErrors: string[], before: string[], pathNote: string }>}
  */
 export async function reloadExtension({ id, log = () => {} } = {}) {
+  let windows = [];
+  // 확장을 고른 뒤·리로드 바로 전에 사이드 패널이 열린 창을 적는다
+  const r = await reloadCore({ id, log, beforeReload: async (extId) => { windows = await openSidePanels(extId).catch(() => []); } });
+  const panels = { windows, reopened: 0, error: '' };
+  if (windows.length && !r.loadError && /^ENABLED/.test(r.state)) {
+    const o = await reopenSidePanels(r.id, windows, log);
+    Object.assign(panels, o);
+  }
+  if (panels.reopened) log(`사이드 패널 다시 엶: ${panels.reopened}창`);
+  return { ...r, panels };
+}
+
+async function reloadCore({ id, log = () => {}, beforeReload = async () => {} } = {}) {
   return withExtensionsPage(async (c, all) => {
     let list;
     try { list = await c.evaluate(infoExpr, 8000); } catch (e) { list = null; log(`developerPrivate 를 못 쓴다: ${e.message}`); }
@@ -269,6 +291,7 @@ export async function reloadExtension({ id, log = () => {} } = {}) {
         throw new Error(list ? `이 폴더(${ROOT})에서 로드된 압축해제 확장이 chrome://extensions 목록에 없다 — list 로 확인하세요.`
           : '확장을 찾지 못했다 — chrome://extensions 의 developerPrivate 도, 열린 확장 타깃도 없다.');
       }
+      await beforeReload(extId);
       return { ...(await reloadFromExtensionTarget(extId, log)), pathNote };
     }
 
@@ -282,6 +305,7 @@ export async function reloadExtension({ id, log = () => {} } = {}) {
         .then((e) => { if (e) log(`오류 기록을 못 비웠다: ${e}`); }, (e) => log(`오류 기록을 못 비웠다: ${e.message}`));
     }
 
+    await beforeReload(ext.id);
     // failQuietly: 실패해도 chrome://extensions 에 대화상자를 띄우지 않고, populateErrorForUnpacked: 대신 콜백으로 오류를 돌려준다.
     const loadError = await c.evaluate(`new Promise((res) => chrome.developerPrivate.reload(${JSON.stringify(ext.id)},
       { failQuietly: true, populateErrorForUnpacked: true },
@@ -302,6 +326,60 @@ export async function reloadExtension({ id, log = () => {} } = {}) {
       runtimeErrors: after ? after.runtimeErrors : [],
     };
   }, log);
+}
+
+// ───────────── 사이드 패널: 리로드 전에 열린 창을 적고, 리로드 뒤에 다시 연다 ─────────────
+
+/** 이 확장(extId)의 패널 문서(popup/popup.html) 중 사이드 패널인 것의 창 ID — 툴바 팝업 창·탭으로 연 것은 뺀다(mode.js 의 KRX_SIDE, 탭이 아님). */
+export async function openSidePanels(extId) {
+  const all = await targets();
+  const pages = all.filter((x) => x.type === 'page' && x.webSocketDebuggerUrl && (x.url || '').startsWith(`chrome-extension://${extId}/popup/popup.html`));
+  const out = [];
+  for (const p of pages) {
+    let c;
+    try {
+      c = await attach(p);
+      const w = await c.evaluate(`(async () => (window.KRX_SIDE && !(await chrome.tabs.getCurrent())) ? (await chrome.windows.getCurrent()).id : null)()`, 4000);
+      if (w != null && !out.includes(w)) out.push(w);
+    } catch { /* 닫히는 중 — 건너뜀 */ } finally { if (c) c.close(); }
+  }
+  return out;
+}
+
+/**
+ * 사이드 패널을 창마다 다시 연다. chrome.sidePanel.open 은 사용자 동작 안에서만 되므로 확장의 manifest.json 을 뒤 탭으로 잠깐 열어
+ * Runtime.evaluate(userGesture) 로 부르고 그 탭을 닫는다. 리로드 직후라 확장이 덜 떴을 수 있어 몇 번 다시 해 본다. 던지지 않는다.
+ */
+export async function reopenSidePanels(extId, windows, log = () => {}) {
+  let b;
+  let targetId = null;
+  let reopened = 0;
+  let error = '';
+  try {
+    b = await browser();
+    targetId = (await b.send('Target.createTarget', { url: `chrome-extension://${extId}/manifest.json`, background: true })).targetId;
+    const { sessionId } = await b.send('Target.attachToTarget', { targetId, flatten: true });
+    for (const w of windows) {
+      for (let i = 0; i < 6; i++) {
+        const r = await b.send('Runtime.evaluate', {
+          expression: `chrome.sidePanel.open({ windowId: ${Number(w)} }).then(() => 'ok')`, awaitPromise: true, returnByValue: true, userGesture: true,
+        }, sessionId, 8000).catch((e) => ({ exceptionDetails: { text: e.message } }));
+        if (!r.exceptionDetails && r.result && r.result.value === 'ok') { reopened++; error = ''; break; }
+        error = (r.exceptionDetails && (r.exceptionDetails.exception?.description || r.exceptionDetails.text)) || '알 수 없음';
+        if (/No window with id/i.test(error)) break;   // 그 창은 닫혔다
+        await sleep(500);
+      }
+    }
+  } catch (e) {
+    error = e.message;
+  } finally {
+    if (b) {
+      if (targetId) await b.send('Target.closeTarget', { targetId }, undefined, 4000).catch(() => {});
+      b.close();
+    }
+  }
+  if (error) log(`사이드 패널을 다시 열지 못한 창이 있다: ${clip(error, 200)}`);
+  return { reopened, error };
 }
 
 /** 타깃 목록에서 이 확장의 ID — 확장의 서비스워커나 페이지가 떠 있어야 잡힌다. 이름(title)이 같은 것만. */
@@ -376,7 +454,8 @@ if (process.argv[1] && /reload\.mjs$/.test(process.argv[1])) {
     for (const m of r.manifestErrors) console.log('  manifest    ' + m);
     for (const m of r.runtimeErrors) console.log('  runtime     ' + m.slice(0, 400));
     if (!r.loadError && !r.manifestErrors.length && !r.runtimeErrors.length) console.log('  오류 없음');
-    console.log('  eClass 홈 탭은 확장이 스스로 새로고침하고, 열린 R&D ERP·HR 탭에는 스크립트를 다시 넣는다. 팝업·설정 페이지는 다시 열면 된다.');
+    if (r.panels && r.panels.windows.length) console.log(`  ${panelSaid(r).replace(/^, /, '')}`);
+    console.log('  eClass 홈 탭은 확장이 스스로 새로고침하고, 열린 R&D ERP·HR 탭에는 스크립트를 다시 넣는다. 사이드 패널은 열려 있던 창에 다시 열고, 팝업·설정 페이지는 다시 열면 된다.');
     const g = await gitSummary().catch((e) => ({ text: `커밋 상태를 보지 못함: ${e.message}` }));
     console.log(`  커밋 상태: ${g.text}`);
     process.exit(r.loadError || r.manifestErrors.length ? 1 : 0);

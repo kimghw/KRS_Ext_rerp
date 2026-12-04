@@ -136,7 +136,7 @@ async function run(job, input, opts) {
   delete env.KRX_FETCH_SECRET;
   if (input.cred.id || input.cred.pw) {
     job.secret = path.join(JOB_ROOT, `${job.id}.secret.json`);   // 작업 폴더 밖 — Claude 의 파일 도구(--restricted)가 닿지 않는 곳
-    fs.writeFileSync(job.secret, JSON.stringify({ id: input.cred.id, pw: input.cred.pw }), { mode: 0o600 });
+    fs.writeFileSync(job.secret, JSON.stringify({ id: input.cred.id, pw: input.cred.pw, hosts: P.loginHosts(input), site: input.site.url }), { mode: 0o600 });   // hosts·site: 이 값을 넣어도 되는 로그인 출처 — 손잡이 login 이 칸의 문서 출처를 맞춰 봄(메일함·다른 사이트면 거절)
     env.KRX_FETCH_SECRET = job.secret;
   }
   job.env = env;
