@@ -102,6 +102,7 @@ function memLocal(init) {
       else if (part === 'alias') { st.aliases = clone(data.aliases); st.aliasesAt = clone(data.aliasesAt); }
       else if (part === 'support') st.support = clone(data.all);   // projectSupport 전체 맵(이 과제만 바뀐 것)
       else if (part === 'project') st.projects[prj] = Object.assign({}, st.projects[prj], clone(data));   // shareProjects[prj] 에 겹치듯
+      else if (part === 'exec') st.exec = Object.assign({}, st.exec, { [prj]: clone(data) });   // shareExec[prj] — { n, prjNm, rspr, …집행 현황 }
       else throw new Error('모르는 칸 ' + part);
     },
   };
@@ -487,6 +488,35 @@ await test('내가 남긴 체크아웃(readFile checkedOutByMe): 내용이 같�
   me.st.plan.plans.P1.K.push(item('b', 2));
   const r4 = await Y.run(deps(store2, me, { myPrjNos: ['P1'] }));
   assert.deepStrictEqual([r4.state.ok, r4.state.pages.P1.kind], [false, 'locked']);
+});
+
+await test('R&D ERP 에 한 번도 닿지 못한 PC(참여 과제 목록 없음, 2026-12-04): 내 밑폴더의 과제 폴더는 모두 받는다 — 예상 비용 · 집행 현황(과제명·책임자와) · 쓰지 않음. 목록이 있으면 예전대로 그 과제만', async () => {
+  const EXEC = { at: 5000, by: '김거화', std: '10', bgtAmt: 43700000, apprAmt: 29209811, balAmt: 14490189, rate: 66.84, items: [{ exp: '연구활동비', bgt: 43700000, appr: 29209811, bal: 14490189, rate: 66.84 }] };
+  const store = fakeStore({ [`${ME}/Documents`]: {} });
+  const a = memLocal(Object.assign(myLocal(), { exec: { P1: Object.assign({ n: 1 }, EXEC) } }));
+  await Y.run(deps(store, a));
+  assert.strictEqual(docOf(store, `${BASE}/SSCB`, '1차년도.json').exec.apprAmt, 29209811, 'A 가 집행 현황을 현재 연차 파일에 씀');
+  assert.strictEqual(docOf(store, `${BASE}/SSCB`, '2차년도.json').exec, undefined);
+  const b = memLocal({ projects: {} });
+  const n0 = store.calls.length;
+  const r = await Y.run(deps(store, b, { myPrjNos: [], names: {}, rsprs: {}, leadPrjNos: [] }));
+  assert.deepStrictEqual([r.state.ok, Object.keys(r.state.pages)], [true, ['P1']]);
+  const e = b.st.exec && b.st.exec.P1;
+  assert.deepStrictEqual(e && [e.n, e.prjNm, e.rspr, e.by, e.apprAmt, e.items.length], [1, '과제1', '김거화', '김거화', 29209811, 1]);
+  assert.deepStrictEqual(Object.values(b.st.plan.plans.P1 || {}).flat().map((x) => x.id).sort(), ['a', 'b'], '예상 비용도 받음');
+  assert.ok(!store.calls.slice(n0).some((c) => c.startsWith('put:') || c.startsWith('ensure')), '받기만 — 쓰거나 만들지 않음');
+  const c = memLocal({ projects: {} });
+  await Y.run(deps(store, c, { myPrjNos: ['P2'], leadPrjNos: [] }));
+  assert.strictEqual(c.st.exec, undefined, '참여 과제 목록이 있으면 거기 없는 폴더의 과제는 받지 않음');
+  // 동료가 공유한 과제 폴더(나와 공유)도 — 목록이 없으면 받고, 건너뜀(skip)으로 적지 않는다
+  const doc5 = D.serialize(D.mergeYear(D.fromLocalYear('P5', 1, { projects: { P5: { prjNm: '과제5', anl: 1 } }, exec: { P5: Object.assign({ n: 1 }, EXEC) } }, { who: '동료' }), null, 1, '동료').doc);
+  const st2 = fakeStore({ [`${ME}/Documents`]: {}, [`${YOUR_BASE}/X`]: { '1차년도.json': doc5 } }, { shared: [{ path: `${YOUR_BASE}/X`, ownerName: '동료' }] });
+  const d = memLocal({ projects: {} });
+  const r2 = await Y.run(deps(st2, d, { myPrjNos: [], names: {}, rsprs: {}, leadPrjNos: [] }));
+  assert.deepStrictEqual([Object.keys(r2.state.pages), r2.state.pages.P5.owner, d.st.exec && d.st.exec.P5.prjNm, Object.keys(r2.state.skip || {})], [['P5'], '동료', '과제5', []]);
+  const e2 = memLocal({ projects: {} });
+  const r3 = await Y.run(deps(st2, e2, { myPrjNos: ['P1'], leadPrjNos: [] }));
+  assert.deepStrictEqual([Object.keys(r3.state.pages).includes('P5'), Object.keys(r3.state.skip || {}).length], [false, 1], '목록이 있으면 예전대로 — 내 과제가 아니면 건너뜀으로 적음');
 });
 
 await test('과제 하나만(only): 그 과제만 읽고 쓰며 pages 도 그것만 · 다른 과제의 색인은 그대로 둔다 · 참여 과제가 아니어도 로컬 자료가 있는 과제는 대상(폴더를 만든다)', async () => {

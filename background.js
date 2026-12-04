@@ -100,7 +100,7 @@ async function refresh(force, opts) {
         else { data.eclassLogin = sso.kind === 'eclass-login'; data.autoLogin = { ok: false, ts: sso.ts, kind: sso.kind, error: sso.error }; }
       }
       data = KRX_API.keepOnDown(data, cache);
-      if (data.error && data.staleSince) { try { data = KRX_PRJDOC.overlayExec(data, (await chrome.storage.local.get(SHARE_EXEC_KEY))[SHARE_EXEC_KEY]); } catch (e) {} }   // ERP 에 닿지 못해 마지막 결과를 보이는 중 — 공유 폴더에서 받아 둔 더 새 과제집행비율 표가 있으면 그것(p.budgetShared, 2026-12-04)   // R&D ERP 서버가 내려가(404·5xx) 빈 결과면 마지막 정상 결과를 남기고 오류 한 줄만 얹음 — 오류가 있으니 다음 열기·알람에 다시 조회 (2026-10-27 전 경로 404)
+      try { data = shareFromExec(data, (await chrome.storage.local.get(SHARE_EXEC_KEY))[SHARE_EXEC_KEY]); } catch (e) {}   // ERP 에 닿지 못함 — 공유 폴더에서 받아 둔 과제집행비율 표로(남긴 결과가 있으면 더 새 과제만, 없으면 공유 기록만으로, 2026-12-04)   // ERP 에 닿지 못해 마지막 결과를 보이는 중 — 공유 폴더에서 받아 둔 더 새 과제집행비율 표가 있으면 그것(p.budgetShared, 2026-12-04)   // R&D ERP 서버가 내려가(404·5xx) 빈 결과면 마지막 정상 결과를 남기고 오류 한 줄만 얹음 — 오류가 있으니 다음 열기·알람에 다시 조회 (2026-10-27 전 경로 404)
       full = false;   // 참여인력은 방금 다시 조회했으므로 이 뒤의 재조회(설정 변경·사번 감지)는 캐시로
       if (gen !== settingsGen) { force = true; continue; }   // 조회 중 설정이 바뀜(예: 과제 제외) → 이 결과는 캐시하지 않고 다시 조회
       if (data.memberFilter === 'no-id' && !data.loginRequired) {
@@ -814,13 +814,25 @@ function shareLocalExec(cache, stored, projects, who) {
   }
   return out;
 }
-/* 받아 둔 공유 집행 현황으로 패널 캐시를 덮는다 — R&D ERP 에 닿지 못해 마지막 결과를 보이는 중(error + staleSince)일 때만. 패널은 storage 의 cache 변경을 듣고 다시 그린다 */
+/* R&D ERP 에 닿지 못한 조회 결과(data)에 공유 폴더에서 받은 과제집행비율 표(execMap = shareExec)를 입힌다 — 그 밖의 결과는 그대로(같은 객체).
+ *   마지막 결과를 남긴 중(error + staleSince)이면 그보다 새 공유 값의 과제만 바꾸고(overlayExec), 남길 결과도 없으면(처음 쓰는 PC · 로그인 필요 · 네트워크 오류로 과제가 비었음)
+ *   공유 기록만으로 과제 목록을 만든다(execData — sharedOnly, staleSince = 가장 늦은 조회 시각). 로그인 필요는 그대로 두어 패널이 로그인 안내와 함께 보인다 */
+function shareFromExec(data, execMap) {
+  if (!data || !execMap) return data;
+  if (data.error && data.staleSince && (data.projects || []).length) return KRX_PRJDOC.overlayExec(data, execMap);
+  const down = data.loginRequired || ['network', 'down'].includes(data.errorKind);
+  if (!down || (data.projects || []).length) return data;
+  const x = KRX_PRJDOC.execData(execMap);
+  if (!x) return data;
+  return Object.assign({}, data, { projects: x.projects, projectCount: x.projects.length, sharedOnly: true, staleSince: x.at, downAt: data.downAt || data.ts });
+}
+/* 받아 둔 공유 집행 현황으로 패널 캐시를 덮는다 — R&D ERP 에 닿지 못한 결과를 보이는 중일 때만(shareFromExec). 패널은 storage 의 cache 변경을 듣고 다시 그린다 */
 async function shareOverlayCache() {
   const l = await chrome.storage.local.get([CACHE_KEY, SHARE_EXEC_KEY]);
   const c = l[CACHE_KEY];
-  if (!c || !c.error || !c.staleSince) return;
-  const o = KRX_PRJDOC.overlayExec(c, shareObj(l[SHARE_EXEC_KEY]));
-  if (o !== c) await chrome.storage.local.set({ [CACHE_KEY]: o });
+  if (!c) return;
+  const o = shareFromExec(c.sharedOnly ? Object.assign({}, c, { projects: [] }) : c, shareObj(l[SHARE_EXEC_KEY]));
+  if (o !== c && (o.projects || []).length) await chrome.storage.local.set({ [CACHE_KEY]: o });
 }
 /* prjdoc-sync 의 saveLocal(part, prj, data) — 그 과제 몫만 저장한다(다른 창이 같은 키의 다른 과제를 고치는 중일 수 있고, 백그라운드의 오래된 메모리로 덮지 않게 — lib/plan.js save 와 같은 까닭). data 의 모양은 느슨하게 받는다:
  *   'plan'     { plans, del } — plans 는 전체 맵({ prj: { key: [항목] } }) · 이 과제 몫({ key: [항목] }) · 또는 평면 목록 items. del 은 전체 묘비 맵({ id: { ts, prj } }) 또는 이 과제 몫 숫자 맵({ id: ts } — lib/plan-sync.js merge 가 주는 것; 빈 것도 이 과제 몫으로 봄)
@@ -928,7 +940,8 @@ async function shareSaveLocal(part, prj, data, names) {
     const e = isObj(data) ? KRX_PRJDOC.normalizeExec(data) : null;
     if (!e || !(Number(data.n) >= 1)) return;
     const cur = (await chrome.storage.local.get(SHARE_EXEC_KEY))[SHARE_EXEC_KEY];
-    await chrome.storage.local.set({ [SHARE_EXEC_KEY]: Object.assign({}, shareObj(cur), { [prj]: Object.assign({ n: Number(data.n) }, e) }) });
+    const meta = { n: Number(data.n), prjNm: String(data.prjNm || (names && names[prj]) || ''), rspr: String(data.rspr || '') };   // 과제명·책임자 — 공유 기록만으로 과제를 그릴 때(execData)
+    await chrome.storage.local.set({ [SHARE_EXEC_KEY]: Object.assign({}, shareObj(cur), { [prj]: Object.assign(meta, e) }) });
     try { await shareOverlayCache(); } catch (e2) {}
     return;
   }

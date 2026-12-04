@@ -442,6 +442,17 @@ await test('exec: overlayExec — 결과의 조회 시각보다 새로운 공유
   assert.strictEqual(D.overlayExec(o, { P1: EXEC(70, 150) }).projects[0].budget.apprAmt, 150, '더 새 공유 값');
   assert.strictEqual(data.projects[0].budget.apprAmt, 1, '원본은 그대로');
 });
+await test('exec: execData — 공유 기록만으로 패널 과제(과제명·책임자 · budgetShared · 카드 없음) · 비목 없는 기록은 빼고 · 없으면 null · toLocalYear 의 exec 에 과제명·책임자', async () => {
+  assert.strictEqual(D.execData({}), null);
+  assert.strictEqual(D.execData({ P1: { n: 1, items: [] } }), null);
+  const x = D.execData({ P2: Object.assign({ n: 1, prjNm: '과제2', rspr: '홍' }, EXEC(70, 200)), P1: Object.assign({ n: 3 }, EXEC(50, 100)) });
+  assert.deepStrictEqual([x.at, x.projects.map((p) => [p.prjNo, p.prjNm, p.rspr, p.count, p.cards.length, p.budget.apprAmt, p.budget.at, p.budgetShared.at])],
+    [70, [['P1', 'P1', '', 0, 0, 100, undefined, 50], ['P2', '과제2', '홍', 0, 0, 200, undefined, 70]]]);
+  const local = Object.assign(localOf(), { exec: { P1: Object.assign({ n: 1 }, EXEC(5, 100)) } });
+  const R = Object.assign({}, D.parse(D.serialize(D.mergeYear(D.fromLocalYear('P1', 1, local, META), null, 1000, '나').doc)).doc, { exec: EXEC(50, 300) });
+  const back = D.toLocalYear('P1', 1, local, D.mergeYear(D.fromLocalYear('P1', 1, local, META), R, 2000, '나'));
+  assert.deepStrictEqual([back.exec.prjNm, back.exec.rspr], ['과제1', '김거화']);
+});
 
 console.log(`\n${n} passed${failed ? `, ${failed} failed` : ''}`);
 })();
