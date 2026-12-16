@@ -5,6 +5,8 @@ eClass 홈(`https://eclass.krs.co.kr/eClassVer4/Home/Index`)에 R&D ERP(`https:/
 
 > 기능·요구사항 사양은 [SPEC.md](SPEC.md) 에 요구사항 ID 단위로 정리돼 있습니다. 이 README 는 설치·구조·분석 메모(실측 기록)와 기능 설명을 함께 담고 있습니다.
 
+**KR Rules API 클라이언트**: [rules-api 사용 안내](rules-api/README.md). 로그인·브라우저 없이 강선·해양구조물·기타 기술규칙의 공식 배포 목록을 읽는 `catalogue`(공개 HTML), eClass에 로그인된 회사 Chrome으로 강선규칙의 편·장 목록을 읽는 `session-list`(홈 HTML)와 본문을 조회하는 `session-read`(웹 API), API 키로 목록·문단·조항·검색·인용을 조회하는 모드를 제공합니다. Node.js 22 이상에서 확장·Help 서버와 독립적으로 실행하며, 회사 세션 모드는 Chrome의 로컬 디버그 포트(기본 9333)가 필요합니다.
+
 ## 설치 (압축해제된 확장 프로그램)
 
 1. Chrome 주소창에 `chrome://extensions` 입력 → 우측 상단 **개발자 모드** 켜기
