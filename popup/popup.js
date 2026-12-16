@@ -61,7 +61,7 @@
     else if (act === 'bgt-all') { ev.preventDefault(); const k = btn.dataset.prj; if (!state.bgtAll) state.bgtAll = new Set(); if (state.bgtAll.has(k)) state.bgtAll.delete(k); else state.bgtAll.add(k); draw(); }   // 과제집행비율 표 머리글 톱니 — 설정에서 제외한 비목도 보이기 (lib/render.js budgetTable, 저장 안 함)
     else if (act === 'prj') { ev.preventDefault(); const k = btn.dataset.prj; if (state.expanded.has(k)) state.expanded.delete(k); else state.expanded.add(k); draw(); }
     else if (act === 'view') { ev.preventDefault(); state.view = btn.dataset.view === 'card' ? 'card' : 'project'; chrome.storage.local.set({ panelView: state.view }); draw(); }
-    else if (act === 'section') { ev.preventDefault(); state.section = KRX_RENDER.secOf(btn.dataset.section); chrome.storage.local.set({ panelSection: state.section }); draw(); }
+    else if (act === 'section') { ev.preventDefault(); state.section = KRX_RENDER.secOf(btn.dataset.section); if (state.section === 'sub-auto') state.page = ''; chrome.storage.local.set({ panelSection: state.section }); draw(); }
     else if (act === 'claim') { if (ev.target.closest('a')) return; ev.preventDefault(); if (btn.dataset.href) chrome.tabs.create({ url: btn.dataset.href }); }
     else if (act === 'rcms') { ev.preventDefault(); openRcms(btn.href); }
     else if (act === 'sidepanel') { ev.preventDefault(); openSidePanel(); }

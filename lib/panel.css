@@ -151,6 +151,28 @@ a.krext-chip:hover { filter: brightness(.94); }
 .krext-foot a { display: inline-flex; align-items: center; gap: 3px; color: #1a5fb4; white-space: nowrap; }
 .krext-foot a svg { width: 12px; height: 12px; }
 .krext-foot-r { margin-left: auto; white-space: nowrap; }
+
+/* 자동 청구 목록: eClass 에서는 전체 폭, 좁은 사이드 패널에서는 표 안에서만 스크롤. */
+.krext-sublist-section { min-width: 0; }
+.krext-sublist { color: #34465e; }
+.krext-sublist-summary { margin: 10px 0 14px; padding: 10px 12px; border: 1px solid #dce7f6; border-radius: 8px; background: #f5f8fd; line-height: 1.7; }
+.krext-sublist-heading { margin: 16px 0 6px; color: #244d83; font-size: 13px; }
+.krext-sublist-hint { margin: 0 0 10px; line-height: 1.6; }
+.krext-sublist-scroll { max-width: 100%; overflow-x: auto; border: 1px solid #e0e7f1; border-radius: 8px; }
+.krext-sublist-scroll:focus-visible { outline: 2px solid #4d8fe6; outline-offset: 2px; }
+.krext-sublist .krext-cards { min-width: 680px; table-layout: fixed; font-size: 12px; }
+.krext-sublist .krext-cards th, .krext-sublist .krext-cards td { padding: 9px 10px; overflow-wrap: anywhere; line-height: 1.6; }
+.krext-sublist-history th:nth-child(1) { width: 29%; }
+.krext-sublist-history th:nth-child(2) { width: 24%; }
+.krext-sublist-history th:nth-child(3) { width: 17%; }
+.krext-sublist-history th:nth-child(4), .krext-sublist-history th:nth-child(5) { width: 15%; }
+.krext-sublist-runs th:nth-child(1) { width: 22%; }
+.krext-sublist-runs th:nth-child(2) { width: 24%; }
+.krext-sublist-runs th:nth-child(3) { width: 39%; }
+.krext-sublist-runs th:nth-child(4) { width: 15%; }
+.krext-sublist-meta { display: block; margin-top: 3px; font-size: 11px; white-space: normal; }
+.krext-sublist-status { font-weight: 600; }
+.krext-sublist-empty { padding: 14px 12px; border: 1px dashed #d9e2ef; border-radius: 8px; background: #fafbfd; line-height: 1.7; }
 .krext-tag { display: inline-block; padding: 0 5px; border-radius: 8px; background: #fff0c2; color: #7a5200; font-size: 10px; line-height: 16px; font-weight: 600; vertical-align: middle; }
 .krext-neg td { color: #b3261e; }
 .krext-cancelled td { color: #8a919c; text-decoration: line-through; }

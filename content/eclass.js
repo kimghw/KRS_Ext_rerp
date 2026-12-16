@@ -196,6 +196,7 @@
       else if (act === 'view') { ev.preventDefault(); state.view = btn.dataset.view === 'card' ? 'card' : 'project'; safe(() => chrome.storage.local.set({ panelView: state.view })); draw(); }
       else if (act === 'section') {   // 본문 스위치 또는 헤더 칩(미청구/집행비율). 접힌 패널이면 펼친다
         ev.preventDefault(); state.section = KRX_RENDER.secOf(btn.dataset.section);
+        if (state.section === 'sub-auto') state.page = '';
         if (state.collapsed) { state.collapsed = false; safe(() => chrome.storage.local.set({ panelCollapsed: false })); }
         safe(() => chrome.storage.local.set({ panelSection: state.section })); draw();
       }
