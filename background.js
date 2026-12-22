@@ -1,5 +1,5 @@
 /* 서비스워커: 데이터 수집/캐시, 배지, 캡처 로그 저장, 주기 갱신 */
-importScripts('lib/format.js', 'lib/settings.js', 'lib/rnd-api.js', 'lib/hr-api.js', 'lib/llm.js', 'lib/gitsync.js', 'lib/mcp-client.js', 'lib/teams-mcp.js', 'lib/prep-store.js', 'lib/classify-core.js', 'lib/minutes-core.js', 'lib/claude-api.js', 'lib/prep-ai.js', 'lib/fetch-sites.js', 'lib/fetch-relay.js', 'lib/prep-fetch.js', 'lib/sub-auto.js','lib/rcms.js', 'lib/appr-line.js',   // llm: Help 서버(LLM) 연결 상태 → storage.local.llmStatus · classify-core·claude-api: 자동 분류를 Claude API 로 직접 (0.8.6) · prep-fetch: 청구 준비의 증빙 찾아오기 (Help 서버 → site-fetch/)
+importScripts('lib/format.js', 'lib/settings.js', 'lib/rnd-api.js', 'lib/hr-api.js', 'lib/llm.js', 'lib/gitsync.js', 'lib/mcp-client.js', 'lib/teams-mcp.js', 'lib/prep-store.js', 'lib/classify-core.js', 'lib/minutes-core.js', 'lib/claude-api.js', 'lib/prep-ai.js', 'lib/fetch-sites.js', 'lib/fetch-relay.js', 'lib/prep-fetch.js', 'lib/sub-auto.js', 'lib/sub-share.js', 'lib/rcms.js', 'lib/appr-line.js',   // llm: Help 서버(LLM) 연결 상태 → storage.local.llmStatus · classify-core·claude-api: 자동 분류를 Claude API 로 직접 (0.8.6) · prep-fetch: 청구 준비의 증빙 찾아오기 (Help 서버 → site-fetch/)
   'lib/mail-drop.js',   // 첨부 끌어 놓기: Gmail·Outlook 메일 첨부 · Teams 파일·그림 · OneDrive 파일을 청구 준비 줄에 놓으면 원본을 받아 첨부로 (2026-10-28)
   'lib/plan.js', 'lib/plan-sync.js',   // 공유 (Plus) 의 예상 비용 몫: plan.js 는 저장소 키·월간 구독 계산용, plan-sync.js 는 병합 규칙(merge)
   'lib/research.js', 'lib/research-sync.js',   // 연구개발계획서(연구내용) 참조 · 공유 (Plus) 의 연구내용 병합 규칙(merge)
@@ -1116,6 +1116,16 @@ async function sitesGitMerge(force) {
   if (r.added || r.updated) console.log(`깃 공유 가맹점 합침: 새로 ${r.added} · 고침 ${r.updated}`);
   return { ok: true, count: doc.sites.length, added: r.added, updated: r.updated };
 }
+/* 깃 공유 구독 청구 틀(저장소의 shared/sub-claims.json — lib/sub-share.js, 2026-12-22): 그 가맹점의 틀 { type, use, ptcl, ym } | null. 구독 자동 청구(lib/sub-auto.js prefill)가
+ * 이 카드로 청구한 적이 없는 구독 거래의 청구 준비 칸을 채울 때 읽는다 — 확장 폴더의 파일이라 깃 받기 뒤 바로 새 내용 */
+async function subShared(site) {
+  try {
+    const r = await fetch(chrome.runtime.getURL(KRX_SUB_SHARE.FILE), { cache: 'no-store' });
+    if (!r.ok) return null;
+    const doc = KRX_SUB_SHARE.parse(await r.text());
+    return doc ? KRX_SUB_SHARE.pick(doc.items, site) : null;
+  } catch (e) { return null; }
+}
 /* 가맹점을 공유할 과제 (2026-10-22 사용자 "이거 과제별로 공유할 수 있게 해줘야지") — 설정 sitesScope 'pick' 이면 고른 과제(참여가 끝난 과제도 고른 대로), 'all' 이면 참여 과제(projectList) 모두 */
 const sitesTargetPrjNos = (p, all) => KRX_SETTINGS.sitesPick(p) || Array.from(new Set((all || []).map(String).filter(Boolean)));
 /* 과제들의 참여인력 이름(내 이름 제외) → { names(합친 것), byPrj:{ [prjNo]: [이름] } }. R&D ERP 로그인이 풀렸으면 shareParticipantNames 의 오류 그대로 */
@@ -1644,7 +1654,7 @@ async function collectRemove(msg) {
 
 /* 확장 페이지(사이드 패널·팝업·설정)에서 온 메시지인가 — eClass 패널(콘텐츠 스크립트)은 eClass 페이지 DOM 안이라 비밀번호를 받지 않는다 */
 const fromExtPage = (sender) => !!sender && sender.id === chrome.runtime.id && String(sender.url || '').startsWith(chrome.runtime.getURL(''));
-KRX_SUB_AUTO.init({ prepRun, fetchCards: async (prjNo) => KRX_API.fetchCards(prjNo, await KRX_SETTINGS.load()) });   // fetchCards: 신청 직전 승인번호 확인 — 그 과제의 미청구 목록을 다시 읽음 (2026-11-27)   // 구독 자동 청구: 신청됨이 된 구독 거래를 "지난 청구" 로 기록 + 작성·신청은 패널 버튼과 같은 prepRun
+KRX_SUB_AUTO.init({ prepRun, shared: subShared, fetchCards: async (prjNo) => KRX_API.fetchCards(prjNo, await KRX_SETTINGS.load()) });   // fetchCards: 신청 직전 승인번호 확인 — 그 과제의 미청구 목록을 다시 읽음 (2026-11-27)   // 구독 자동 청구: 신청됨이 된 구독 거래를 "지난 청구" 로 기록 + 작성·신청은 패널 버튼과 같은 prepRun
 KRX_PREP_FETCH.resume().catch(() => {});   // 워커가 다시 떴을 때 진행 중이던 찾아오기를 이어서 지켜봄
 try { KRX_SP.sweepWorkers({ chrome }).catch(() => {}); } catch (e) {}   // 지난 워커가 공유 (Plus) 쓰기 도중 끝나 남긴 SharePoint 작업 창(최소화된 XML 페이지)을 거둔다 — writer 가 살아 있을 수 없는 자리(워커 시작)라 안전
 

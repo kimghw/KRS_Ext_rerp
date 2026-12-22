@@ -429,6 +429,15 @@ const server = http.createServer(async (req, res) => {
       if (r.committed) { gitFetchedAt = 0; console.log(`[${new Date().toLocaleTimeString()}] 가맹점 깃 공유 ${doc.sites.length}곳 — 커밋 ${r.committed}${r.pushed ? ' · 올림' : ` · ${r.why || ''}`}`); }
       return send(res, 200, Object.assign({ count: doc.sites.length }, r));
     }
+    if (req.method === 'POST' && u.pathname === '/git/share-sub') {   // 같은 [깃에 공유]가 같이 올리는 구독 청구 틀 (2026-12-22): 받은 글을 다시 걸러(lib/sub-share.js — 가맹점 이름·글자 · 지출 내용 · 청구종류 · 청구내역 글 · 결제 달만) shared/sub-claims.json 에 쓰고 그 파일만 커밋·푸시 → { ok, same?, committed?, pushed?, why?, count }
+      const body = await readBody(req, 2 * 1024 * 1024);
+      const SUB = require('../lib/sub-share.js').KRX_SUB_SHARE;
+      const doc = SUB.parse(typeof body.text === 'string' ? body.text : '');
+      if (!doc) return send(res, 400, { ok: false, kind: 'bad', error: '구독 청구 틀 파일 모양이 아닙니다' });
+      const r = await gitRun(() => gitsync.gitShareFile({ rel: SUB.FILE, text: SUB.textOf(doc.items), message: `구독 청구 틀 깃 공유 갱신 — ${doc.items.length}곳 (설정 › 자주 사용 가맹점 › 깃에 공유: 과제번호·카드·금액·승인번호는 빼고 ${SUB.FILE})` }));
+      if (r.committed) { gitFetchedAt = 0; console.log(`[${new Date().toLocaleTimeString()}] 구독 청구 틀 깃 공유 ${doc.items.length}곳 — 커밋 ${r.committed}${r.pushed ? ' · 올림' : ` · ${r.why || ''}`}`); }
+      return send(res, 200, Object.assign({ count: doc.items.length }, r));
+    }
     if (req.method === 'GET' && u.pathname === '/job') {
       const job = findJob(u.searchParams.get('id') || '');
       if (!job) return send(res, 404, { ok: false, kind: 'nojob', error: '그 작업 기록이 없습니다' });

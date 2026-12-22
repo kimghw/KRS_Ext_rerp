@@ -1289,18 +1289,32 @@
     if (fetchDirty) { setStatus('fetchStatus', '고친 것을 먼저 저장하세요 — 저장된 목록을 올립니다', true); return; }
     const sites = await SITES.load();
     if (!sites.length) { setStatus('fetchStatus', '올릴 가맹점이 없습니다', true); return; }
-    if (!confirm(`자주 사용 가맹점 ${sites.length}곳(${sites.map((s) => s.label || s.match).join(', ')})을 저장소의 ${SITES.GIT_FILE} 로 커밋해 GitHub 에 올립니다.\n\n올리는 것: 이름 · 가맹점 글자 · 사이트 주소 · 종류 · 필요 서류 · 찾는 곳 메모 · 기억한 찾는 방법\n빼는 것: 아이디 · 비밀번호 · 로그인해 둔 Chrome · 마지막 결과 · 개선점 · 고친 사람 이름\n\n찾는 곳 메모·기억한 찾는 방법에 개인 정보가 없는지 확인하셨나요?`)) return;
-    const b = $('btnFetchGit'); b.disabled = true; setStatus('fetchStatus', 'GitHub 에 올리는 중…');
-    let r;
+    /* 구독 청구 틀(2026-12-22 사용자 "자동으로 영수증을 처리 하는 건은 깃에 같이 공유 … 구독 서비스에 한해서" — lib/sub-share.js): 구독 가맹점마다 마지막 청구의 지출 내용·청구종류·청구내역 글만.
+     * 저장소 파일에 이미 있는 다른 가맹점의 틀은 그대로 둔다 */
+    const SUB = self.KRX_SUB_SHARE;
+    let subItems = [];
     try {
-      const res = await fetch(helpBase() + '/git/share-sites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: SITES.gitText(sites) }) });
-      r = await res.json().catch(() => null);
-      if (res.status === 404 && (!r || !r.kind)) r = { ok: false, error: 'Help 서버가 이전 버전입니다 — 패널 제목 줄 B(또는 설정 › LLM 설정 › 서버 다시 띄우기)로 서버를 다시 띄운 뒤 다시 누르세요' };
-    } catch (e) { r = { ok: false, error: `Help 서버에 연결할 수 없습니다 (${helpBase()}) — 패널 제목 줄 B 로 서버를 띄우세요` }; }
+      let keep = [];
+      try { const f = await fetch(chrome.runtime.getURL(SUB.FILE), { cache: 'no-store' }); const d = f.ok ? SUB.parse(await f.text()) : null; if (d) keep = d.items; } catch (e) {}
+      subItems = SUB.build((await chrome.storage.local.get('subClaimHist')).subClaimHist, sites, keep);
+    } catch (e) { subItems = []; }
+    const subNote = subItems.length ? `\n\n구독 청구 틀 ${subItems.length}곳도 ${SUB.FILE} 로 같이 올립니다:\n${subItems.map((x) => `· ${x.label || x.match}: ${[x.use, x.type, x.ptcl].filter(Boolean).join(' / ')}`).join('\n')}\n(빼는 것: 과제번호 · 카드 · 금액 · 결제일 · 승인번호 · 청구서 번호)` : '';
+    if (!confirm(`자주 사용 가맹점 ${sites.length}곳(${sites.map((s) => s.label || s.match).join(', ')})을 저장소의 ${SITES.GIT_FILE} 로 커밋해 GitHub 에 올립니다.\n\n올리는 것: 이름 · 가맹점 글자 · 사이트 주소 · 종류 · 필요 서류 · 찾는 곳 메모 · 기억한 찾는 방법\n빼는 것: 아이디 · 비밀번호 · 로그인해 둔 Chrome · 마지막 결과 · 개선점 · 고친 사람 이름${subNote}\n\n찾는 곳 메모·기억한 찾는 방법${subItems.length ? '·청구내역 글' : ''}에 개인 정보가 없는지 확인하셨나요?`)) return;
+    const b = $('btnFetchGit'); b.disabled = true; setStatus('fetchStatus', 'GitHub 에 올리는 중…');
+    const post = async (path, text) => {
+      try {
+        const res = await fetch(helpBase() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+        const r = await res.json().catch(() => null);
+        if (res.status === 404 && (!r || !r.kind)) return { ok: false, error: 'Help 서버가 이전 버전입니다 — 패널 제목 줄 B(또는 설정 › LLM 설정 › 서버 다시 띄우기)로 서버를 다시 띄운 뒤 다시 누르세요' };
+        return r;
+      } catch (e) { return { ok: false, error: `Help 서버에 연결할 수 없습니다 (${helpBase()}) — 패널 제목 줄 B 로 서버를 띄우세요` }; }
+    };
+    const say = (r, what, file) => (!r || !r.ok ? `${what} 실패: ${(r && r.error) || '응답 없음'}` : r.same ? `${file} 가 이미 같습니다 (${r.count}곳)` : r.pushed ? `${what} ${r.count}곳을 커밋 ${r.committed} 로 GitHub 에 올렸습니다` : `${what} 커밋 ${r.committed} — ${r.why || '올리지 못했습니다'}`);
+    const r = await post('/git/share-sites', SITES.gitText(sites));
+    const r2 = r && r.ok && subItems.length ? await post('/git/share-sub', SUB.textOf(subItems)) : null;
     b.disabled = false;
-    if (!r || !r.ok) return setStatus('fetchStatus', `깃 공유 실패: ${(r && r.error) || '응답 없음'}`, true);
-    if (r.same) return setStatus('fetchStatus', `깃 공유: ${SITES.GIT_FILE} 가 이미 같습니다 (${r.count}곳)`);
-    setStatus('fetchStatus', r.pushed ? `깃 공유: ${r.count}곳을 커밋 ${r.committed} 로 GitHub 에 올렸습니다 — 다른 PC 는 git 아이콘으로 받으면 목록에 합쳐집니다` : `깃 공유: 커밋 ${r.committed} — ${r.why || '올리지 못했습니다'}`, !r.pushed);
+    const bad = !r || !r.ok || (!r.same && !r.pushed) || (r2 && (!r2.ok || (!r2.same && !r2.pushed)));
+    setStatus('fetchStatus', `깃 공유: ${say(r, '가맹점', SITES.GIT_FILE)}${r2 ? ` · ${say(r2, '구독 청구 틀', SUB.FILE)}` : ''}${!bad && ((r.pushed) || (r2 && r2.pushed)) ? ' — 다른 PC 는 git 아이콘으로 받으면 합쳐집니다' : ''}`, bad);
   });
   chrome.runtime.sendMessage({ type: 'sitesGitMerge' }).catch(() => {});   // 깃 공유 가맹점(shared/fetch-sites.json)을 목록에 합침 — 바뀌면 storage.onChanged 로 다시 그림
   /* 찾는 방법 익히기가 끝나 howto: 줄을 받음 → 그 가맹점의 기억한 찾는 방법 칸에 (저장은 사용자). 채워졌으면 true */
