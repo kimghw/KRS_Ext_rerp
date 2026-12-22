@@ -667,6 +667,23 @@ R&D ERP 청구서(카드) 화면(`rexpe_0083_01`)에서 미청구 카드 행을 
 
 (0.8.1: `linkUrl`(보완요청 클릭 링크)은 없앰 — `UNA-04`·`UNA-09`. 저장돼 있던 값은 `migrate` 가 지운다.)
 
+### 10.5-1 스캔 파일 이름 바꾸기 `scan` (2026-12-22, 설정 › 스캔 탭)
+
+| 키 | 기본값 | 설명 |
+| --- | --- | --- |
+| `enabled` | `false` | 켜면 근무시간 안에서 `intervalMin` 마다 Help 서버 `POST /scan/run` (알람 `scanTick`) |
+| `folder` | `''` | 스캔 폴더. 비면 서버가 `%OneDriveCommercial%`(없으면 `%OneDrive%`)`\FBKR_SCAN`, `%VAR%` 풀림 |
+| `intervalMin` | `60` | 확인 간격(분, 15~480) |
+| `days` · `start` · `end` | `[1,2,3,4,5]` · `'09:00'` · `'18:00'` | 근무 요일(0 일~6 토)·시각 — 시작 ≤ 지금 < 끝 (`lib/scan-core.js inWorkHours`) |
+| `guide` | `''` | 이름 규칙(400자, Claude 에 그대로). 비면 `YYYYMMDD_문서종류_발행처·상대방_핵심내용` |
+| `pattern` | `''` | 새 스캔 파일로 볼 이름(정규식). 비면 스캐너 이름 12~14자리 숫자(PDF·JPG·PNG) |
+| `max` | `10` | 한 번에 바꿀 최대 파일 수(1~30) |
+
+- `SCN-01` 새 스캔 파일 = 이름이 `pattern` 에 맞는 파일만. 1분 안에 바뀐 파일은 다음 차례. 이름을 바꾼 파일은 다시 보지 않는다.
+- `SCN-02` 파일마다 사본을 임시 폴더에 두고 Claude(`--tools Read`)가 앞 3쪽(쪽이 적으면 그만큼)만 읽는다. 원본은 이름만 바꾸고 같은 이름이 있으면 ` (2)`.
+- `SCN-03` 읽을 수 없는 스캔은 바로, 오류는 세 번 뒤 그대로 둔다(`help-server/.scan.json` skip). 이름을 손으로 바꾸거나 지우면 그 기록도 버린다.
+- `SCN-04` [지금 확인]은 저장 전 칸 값으로, 꺼져 있어도·근무시간 밖이어도 돈다.
+
 ### 10.6 고급 `adv` (서비스 ID / 입력값)
 
 기본값은 R&D ERP 화면 스크립트에서 확인한 값이다.
@@ -824,6 +841,7 @@ R&D ERP 청구서(카드) 화면(`rexpe_0083_01`)에서 미청구 카드 행을 
 | --- | --- |
 | `GET /health` (`classify`·`fetch` 모델 — 빈 값이면 그 기능이 없는 옛 서버, `classifyPtcl` · `fetchNote` · `cli` · `version` · `busy`) | `OPT-LLM`(`lib/llm.js` → `llmStatus`), `PRP-17`, `PRP-18` |
 | `POST /classify` | `PRP-17` |
+| `GET /scan` · `POST /scan/run` · `POST /scan/cancel` (`help-server/scan.js`, `/health` 의 `scan` 모델) | `SCN-01`~`SCN-04` |
 | `POST /fetch` · `GET /fetch/job?id=&since=` · `GET /fetch/file?id=&name=` · `POST /fetch/cancel` (`site-fetch/index.js route`) | `PRP-18` |
 | 작업용 Chrome 디버그 포트(CDP) · `claude -p` (Claude Code CLI 2.1.280+, Node 22+) | `PRP-18` |
 | 가맹점 사이트 화면(인프런 `/my/orders` · `/orders/<번호>/billing` · `/my/courses` · `/course/<slug>`, ChatGPT `/settings/billing` → Stripe 인보이스, Claude `/api/stripe/<org>/invoices`, Azure 모던 청구 인보이스 iframe 그리드) — `site-fetch/sites/*.md` | `PRP-18` |

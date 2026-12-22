@@ -25,9 +25,10 @@
   }
 
   /* ---------- 탭: 일반 설정 · LLM 설정 · 공유 (Plus) ([data-panel]). 주소가 #llm(탭을 눌러 둠) 또는 #fetch…(패널의 ⚙ #fetch=<id> · 자주 사용 등록 #fetch-new=… — 증빙 찾아오기는 LLM 설정 탭 안)면 LLM 설정 탭, #share 면 공유 (Plus) 탭 ---------- */
-  const tabOfHash = () => (/^#(fetch|llm)/.test(location.hash) ? 'llm' : /^#share/.test(location.hash) ? 'share' : 'main');
+  const tabOfHash = () => (/^#(fetch|llm)/.test(location.hash) ? 'llm' : /^#share/.test(location.hash) ? 'share' : /^#scan/.test(location.hash) ? 'scan' : 'main');
   function showTab(name) {
-    if (name !== 'llm' && name !== 'share') name = 'main';
+    if (name !== 'llm' && name !== 'share' && name !== 'scan') name = 'main';
+    if (self.scanOnTab) self.scanOnTab(name === 'scan');   // 스캔 탭: 보이는 동안만 서버 상태를 묻는다
     document.querySelectorAll('[data-panel]').forEach((el) => { el.hidden = el.dataset.panel !== name; });
     document.querySelectorAll('.tabs [data-tab]').forEach((b) => {
       const active = b.dataset.tab === name;
@@ -812,7 +813,8 @@
     $('helpPtclGuide').value = hp.ptclGuide || '';
     $('helpFetch').checked = hp.fetch !== false;   // 증빙 찾아오기 켜기 (LLM 설정 탭 — 가맹점 등록도 같은 탭)
     $('helpSubAuto').checked = hp.subAuto !== false;   // 구독 자동 청구 (lib/sub-auto.js)
-    $('helpFetchMail').value = ['gmail', 'outlook', ''].includes(hp.fetchMail) ? hp.fetchMail : S.DEFAULTS.help.fetchMail;   // 찾는 곳: 메일(Gmail·Outlook) 먼저 · 사이트만
+    $('helpFetchMail').value = ['gmail', 'outlook', ''].includes(hp.fetchMail) ? hp.fetchMail : S.DEFAULTS.help.fetchMail;
+    scanFill(s.scan || {});   // 스캔 탭 (2026-12-22)   // 찾는 곳: 메일(Gmail·Outlook) 먼저 · 사이트만
     const ha = Object.assign({}, S.DEFAULTS.help.api, hp.api || {});   // Claude API 사용 방식·모델 (키는 storage.local — loadApiKey)
     const useV = ['auto', 'always', 'off'].includes(ha.use) ? ha.use : 'auto';   // 연결 방식 카드(#llmWayCard)의 라디오
     document.querySelectorAll('input[name=apiUse]').forEach((r) => { r.checked = r.value === useV; });
@@ -927,6 +929,7 @@
         discover: $('plusDiscover').checked,                                        // 나와 공유된 과제 폴더 자동 찾기
         shareWith: $('plusShareWith').checked ? 'participants' : 'none'             // 과제 폴더를 만들 때 참여연구원에게 자동 공유(편집)
       },
+      scan: scanRead(),   // 스캔 탭 — 스캔 파일 이름 바꾸기 (lib/scan-core.js · help-server/scan.js)
       teams: { mcpUrl: teamsBase(), template: $('teamsTemplate').value.trim().slice(0, 600) },   // 팀즈 MCP 주소(이 PC 만) · 팀즈 글 템플릿(자리표 — lib/collect.js)
       help: { enabled: $('helpEnabled').checked, url: $('helpUrl').value.trim().replace(/\/+$/, '') || S.DEFAULTS.help.url, autoStart: $('helpAutoStart').checked, autoPick: $('helpAutoPick').checked,
         autoPtcl: $('helpAutoPtcl').checked, ptclGuide: $('helpPtclGuide').value.trim().slice(0, 300), fetch: $('helpFetch').checked, fetchMail: $('helpFetchMail').value, subAuto: $('helpSubAuto').checked, fetchDocs: kindDocsNow(),
@@ -1532,6 +1535,102 @@ ${lines.length ? lines.join('\n') : d.names.join(', ')}`)) { setStatus(statusId,
   }
   window.addEventListener('hashchange', () => { showTab(tabOfHash()); fetchFromHash().catch(() => {}); });
   $('btnReset').addEventListener('click', () => { if (confirm('모든 설정을 기본값으로 되돌릴까요?')) fill(S.merge(S.DEFAULTS, {})); });
+
+  /* ---------- 스캔 탭 (2026-12-22): 스캔 파일 이름 바꾸기 설정(scan.*) · [지금 확인] · 서버 상태. 파일 일은 Help 서버(help-server/scan.js), 자동 확인 알람은 background.js scanTick.
+   * 탭이 보이는 동안만 백그라운드 'scanStatus'(GET /scan)로 폴더 · 새 스캔 파일 · 진행 · 최근 이력을 묻는다 — 도는 중이면 3초, 아니면 30초마다 ---------- */
+  const SC = self.KRX_SCAN;
+  let scanTimer = null, scanVisible = false, scanLast = null;
+  function scanFill(c) {
+    $('scanEnabled').checked = !!c.enabled;
+    $('scanFolder').value = c.folder || '';
+    const iv = String(c.intervalMin || 60);
+    if (![...$('scanInterval').options].some((o) => o.value === iv)) $('scanInterval').add(new Option(`${iv}분`, iv));
+    $('scanInterval').value = iv;
+    $('scanMax').value = c.max || 10;
+    $('scanStart').value = c.start || '09:00';
+    $('scanEnd').value = c.end || '18:00';
+    const days = Array.isArray(c.days) ? c.days.map(Number) : [1, 2, 3, 4, 5];
+    $('scanDays').querySelectorAll('input').forEach((x) => { x.checked = days.includes(Number(x.value)); });
+    $('scanGuide').value = c.guide || '';
+    $('scanPattern').value = c.pattern || '';
+    if (SC) { $('scanGuide').placeholder = SC.GUIDE; $('scanPattern').placeholder = SC.RAW_PATTERN; }
+    scanBadge();
+  }
+  function scanRead() {
+    const hhmm = (id, d) => (/^\d{2}:\d{2}$/.test($(id).value) ? $(id).value : d);
+    return {
+      enabled: $('scanEnabled').checked,
+      folder: $('scanFolder').value.trim().replace(/^"(.*)"$/, '$1'),
+      intervalMin: Number($('scanInterval').value) || 60,
+      days: [...$('scanDays').querySelectorAll('input:checked')].map((x) => Number(x.value)).sort(),
+      start: hhmm('scanStart', '09:00'), end: hhmm('scanEnd', '18:00'),
+      guide: $('scanGuide').value.trim().slice(0, 400),
+      pattern: $('scanPattern').value.trim(),
+      max: Math.min(30, Math.max(1, Number($('scanMax').value) || 10))
+    };
+  }
+  function scanBadge() {
+    const c = scanRead(), b = $('scanBadge');
+    b.textContent = c.enabled ? '켜짐' : '꺼짐';
+    b.className = 'tab-badge ' + (c.enabled ? 'on' : 'off');
+    const days = ['일', '월', '화', '수', '목', '금', '토'];
+    const when = c.enabled ? `${c.days.length ? [1, 2, 3, 4, 5, 6, 0].filter((d) => c.days.includes(d)).map((d) => days[d]).join('·') : '요일 없음'} ${c.start}~${c.end} · ${c.intervalMin >= 60 && c.intervalMin % 60 === 0 ? `${c.intervalMin / 60}시간` : `${c.intervalMin}분`}마다` : '';
+    b.title = c.enabled ? when : '';
+    return when;
+  }
+  ['scanEnabled', 'scanInterval', 'scanStart', 'scanEnd'].forEach((id) => $(id).addEventListener('change', () => { scanBadge(); scanRender(); }));
+  $('scanDays').addEventListener('change', () => { scanBadge(); scanRender(); });
+  $('scanFolder').addEventListener('change', () => scanLoad());
+  function scanRender() {
+    const st = scanLast, c = scanRead();
+    const state = $('scanState');
+    const off = !st || st.ok === false && /연결할 수 없|이전 버전/.test(st.error || '');
+    state.textContent = !st ? '확인 중…' : off ? 'Help 서버 연결 안 됨' : st.running ? `바꾸는 중 ${st.job ? `${st.job.done}/${st.job.total}` : ''}` : c.enabled ? (SC && SC.inWorkHours(c) ? '켜짐 · 근무시간' : '켜짐 · 근무시간 밖') : '꺼짐';
+    state.className = 'llm-state ' + (!st ? '' : off ? 'err' : c.enabled || st.running ? 'on' : '');
+    $('btnScanCancel').hidden = !(st && st.running);
+    $('btnScanRun').disabled = !!(st && st.running);
+    const hint = $('scanFolderHint');
+    hint.textContent = !st ? '' : off ? (st.error || '') : st.error ? st.error : `이 PC 에서 쓰는 폴더: ${st.folder}`;
+    hint.style.color = st && (off || st.error) ? '#b3261e' : '';
+    const list = (st && st.pending) || [];
+    $('scanPendingCount').textContent = !st || off ? '' : list.length ? `${list.length}개${st.running && st.job && st.job.current ? ` · 지금 ${st.job.current}` : ''}` : '없음';
+    $('scanPending').innerHTML = list.slice(0, 30).map((f) => `<li><span class="nm">${F.esc(f.name)}</span><span class="muted">${F.fmtClock(f.mtime)}${f.skipped ? ` · 건너뜀: ${F.esc(f.skipped)}` : f.stable ? '' : ' · 쓰는 중 — 다음 확인 때'}${st.running && st.job && st.job.current === f.name ? ' · 읽는 중…' : ''}</span></li>`).join('')
+      + (list.length > 30 ? `<li class="muted">… ${list.length - 30}개 더</li>` : '');
+    const hist = (st && st.history) || [];
+    $('scanHistory').innerHTML = hist.length ? hist.map((h) => h.to
+      ? `<li><span class="nm">${F.esc(h.to)}</span><span class="muted">${F.fmtClock(h.at)} · 원래 ${F.esc(h.from)}${h.kind ? ` · ${F.esc(h.kind)}` : ''}</span></li>`
+      : `<li class="err"><span class="nm">${F.esc(h.from)}</span><span class="muted">${F.fmtClock(h.at)} · 못 바꿈: ${F.esc(h.error || '')}${h.final ? ' (더 시도하지 않음)' : ''}</span></li>`).join('') : `<li class="muted">${st && !off ? '아직 없습니다' : ''}</li>`;
+    const L = st && st.last;
+    $('scanLast').textContent = !L ? '' : L.error ? `마지막 확인 ${F.fmtClock(L.at)} — ${L.error}` : `마지막 확인 ${F.fmtClock(L.at)}${L.why === 'alarm' ? '(자동)' : ''} — 바꿈 ${L.renamed || 0}${L.failed ? ` · 실패 ${L.failed}` : ''}${L.left ? ` · 남음 ${L.left}` : ''}`;
+  }
+  async function scanLoad() {
+    let st = null;
+    try { st = await chrome.runtime.sendMessage({ type: 'scanStatus', scan: scanRead() }); } catch (e) { st = { ok: false, error: String((e && e.message) || e) }; }
+    scanLast = st || { ok: false, error: '백그라운드가 응답하지 않습니다' };
+    scanRender();
+    clearTimeout(scanTimer);
+    if (scanVisible) scanTimer = setTimeout(scanLoad, scanLast.running ? 3000 : 30000);
+  }
+  function scanOnTab(on) {
+    scanVisible = !!on;
+    clearTimeout(scanTimer);
+    if (on) scanLoad();
+  }
+  self.scanOnTab = scanOnTab;
+  $('btnScanRun').addEventListener('click', async () => {
+    setStatus('scanRunStatus', '확인을 맡기는 중…');
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'scanRun', scan: scanRead() }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (!r || !r.ok) setStatus('scanRunStatus', (r && r.error) || '맡기지 못했습니다', true);
+    else if (r.running) setStatus('scanRunStatus', '이미 확인하는 중입니다');
+    else setStatus('scanRunStatus', r.total ? `새 스캔 ${r.total}개의 이름을 바꾸는 중입니다${r.left ? ` (나머지 ${r.left}개는 쓰는 중·건너뜀·다음 차례)` : ''}` : `바꿀 새 스캔 파일이 없습니다${r.left ? ` (쓰는 중·건너뜀 ${r.left}개)` : ''}`);
+    scanLoad();
+  });
+  $('btnScanCancel').addEventListener('click', async () => {
+    try { await chrome.runtime.sendMessage({ type: 'scanCancel' }); } catch (e) {}
+    setStatus('scanRunStatus', '멈춤 — 지금 읽던 파일은 그대로 둡니다');
+    setTimeout(scanLoad, 800);
+  });
 
   /* ---------- LLM 설정 탭: 이 PC 의 Help 서버(help-server/server.js) 연결 상태. 백그라운드(lib/llm.js 'llmProbe' → storage.local.llmStatus, 패널의 찾아오기 버튼도 같은 상태를 봄)에 묻고,
    * 백그라운드가 응답하지 않으면(깨졌을 때) 설정 페이지도 확장 페이지라 localhost 호스트 권한으로 직접 부른다(popup/help.js 와 같은 방식).
@@ -2289,6 +2388,7 @@ ${lines.length ? lines.join('\n') : d.names.join(', ')}`)) { setStatus(statusId,
   await initCollapse();
   await initDescFold();
   fill(await S.load());
+  if (tabOfHash() === 'scan') scanOnTab(true);
   probeLlm(true).catch(() => {});   // LLM(Help 서버) 연결 상태 → LLM 설정 탭 칩·기능 구역 켜기 (기다리지 않음)
   await loadApiKey();   // Claude API 키(storage.local) · 마지막 확인 결과 — 오래됐으면 조용히 다시 확인
   await loadRcmsCred();

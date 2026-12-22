@@ -19,6 +19,8 @@
  * 연구수당 도우미(2026-10-21): POST /allow — 연구수당 계산 탭의 같은 채팅(popup/staff-chat.js allow 모드)이 요청 + 계산 요약(lib/allowance.js agent.snapshot)을 보내면 같은 staff-chat.js run 을 lib/allow-chat-core.js(프롬프트 = 10-53 연구수당 지침)로 돌려 작업 목록을 돌려준다(반영은 lib/allowance.js agent.apply). GET /health 의 allow 에 그 모델.
  * GitHub 새 커밋 확인·받기(2026-10-23): GET /git · POST /git/pull — 패널 제목 줄의 업데이트 단추(lib/gitsync.js)가 조회마다 묻고(받아 오기는 10분에 한 번, ?fetch=1 이면 바로) 누르면 받는다(help-server/gitsync.js, pull --ff-only — 확장이 git 에 넘기는 값은 없음).
  *   받은 것에 서버 파일(help-server/·site-fetch/ 코드, 서버가 require 한 lib/)이 있으면 서버가 한가할 때 스스로 다시 뜬다(같은 명령을 떼어 띄우고 포트를 닫은 뒤 끝남, 출력은 logs/server.log). GET /health 의 git 으로 확장이 이 기능이 있는 서버인지 안다.
+ * 스캔 파일 이름 바꾸기(2026-12-22): GET /scan · POST /scan/run · POST /scan/cancel — 확장 백그라운드(background.js scanTick, 근무시간 중 설정 간격)·설정 › 스캔이 부르면 help-server/scan.js 가 스캔 폴더(기본 %OneDriveCommercial%\FBKR_SCAN)의
+ *   스캐너 이름 그대로인 파일마다 claude -p(빠른 모델, --tools Read)로 앞 3쪽만 읽혀 이름을 짓고 바꾼다(한 번에 하나, 자동 분류와 같은 자리). GET /health 의 scan 에 그 모델.
  * 환경 변수: KRX_HELP_PORT(8106) · KRX_HELP_MODEL(claude-opus-5-5) · KRX_HELP_FAST_MODEL(claude-haiku-5-5, 자동 분류) · KRX_HELP_CLAUDE(claude 실행 파일) · KRX_HELP_PERMISSION(acceptEdits) · KRX_HELP_TIMEOUT_MIN(30) · KRX_HELP_EXT_ID
  *   증빙 찾아오기: KRX_FETCH_MODEL(KRX_HELP_MODEL) 외 site-fetch/README.md */
 'use strict';
@@ -33,6 +35,7 @@ const staffChat = require('./staff-chat');     // 참여연구원 변경 도우�
 const allowChat = require('../lib/allow-chat-core.js');   // 연구수당 도우미 — 연구수당 계산 탭의 같은 채팅, POST /allow (2026-10-21): 프롬프트·작업·스키마만 다르고 실행은 staffChat.run(…, { core })
 const minutesCore = require('../lib/minutes-core.js');   // 회의록 회의내용 작성 — 패널 회의록 카드의 내용 칸 [AI], POST /minutes (2026-11-27): 실행은 staffChat.run(…, { core: minutesCore }), 빠른 모델
 const shots = require('./shots');         // Help Chat 에 붙여 넣은 그림 — /ask 의 images 를 help-server/shots/ 에 두고 경로를 요청 글에 (2026-10-27)
+const scanMod = require('./scan');             // 스캔 파일 이름 바꾸기 — 설정 › 스캔 · 근무시간 알람(background.js scanTick)이 부르는 GET /scan · POST /scan/run (2026-12-22)
 const gitsync = require('./gitsync');          // GitHub 새 커밋 확인·받기 — 패널 제목 줄의 업데이트 단추(lib/gitsync.js)가 부르는 GET /git · POST /git/pull (2026-10-23)
 
 const ROOT = path.resolve(__dirname, '..');
@@ -41,6 +44,7 @@ const MODEL = process.env.KRX_HELP_MODEL || 'claude-opus-5-5';
 const FAST_MODEL = process.env.KRX_HELP_FAST_MODEL || 'claude-haiku-5-5';   // 청구 준비 자동 분류(/classify) — 없거나 막히면 MODEL 로 (--fallback-model)
 const FETCH_MODEL = process.env.KRX_FETCH_MODEL || MODEL;                     // 증빙 찾아오기(/fetch) — 웹 사이트를 돌아다녀야 해서 기본은 MODEL
 const STAFF_MODEL = process.env.KRX_HELP_STAFF_MODEL || MODEL;                // 참여연구원 변경 도우미(/staff) — 금액·기간을 따져야 해서 기본은 MODEL
+const SCAN_MODEL = process.env.KRX_HELP_SCAN_MODEL || FAST_MODEL;             // 스캔 파일 이름 짓기(/scan) — 앞 3쪽을 읽고 이름 한 줄이라 빠른 모델, 안 되면 MODEL
 const PERMISSION = process.env.KRX_HELP_PERMISSION || 'acceptEdits';
 const TIMEOUT_MS = (Number(process.env.KRX_HELP_TIMEOUT_MIN) || 30) * 60000;
 const RESUME_MS = 2 * 3600000;                       // 마지막 요청 뒤 이 시간 안이면 같은 대화를 잇는다
@@ -298,6 +302,13 @@ function classifySlot() {
   return new Promise((r) => classifyWait.push(r));
 }
 function classifyDone() { const w = classifyWait.shift(); if (w) w(true); else classifying--; }
+/* 스캔 파일 이름 바꾸기 (help-server/scan.js) — 파일마다 위 자리를 하나씩 빌림. 기록은 help-server/.scan.json */
+const scanner = scanMod.createScanner({
+  stateFile: path.join(__dirname, '.scan.json'),
+  claude: { bins: claudeBins(), model: SCAN_MODEL, fallback: SCAN_MODEL === MODEL ? '' : MODEL, env: childEnv(), kill: killTree },
+  slot: { take: classifySlot, done: classifyDone },
+  log: (t) => console.log(`[${new Date().toLocaleTimeString()}] ${t}`)
+});
 async function classifyRequest(body) {
   const input = classify.clean(body);
   if (!input.wantType && !input.wantPtcl && !input.todo.length) return { status: 200, body: { ok: true, type: null, ptcl: null, files: [] } };
@@ -375,7 +386,7 @@ async function gitPullAndRestart() {
  * 새 프로세스는 같은 명령(node help-server/server.js)을 이 저장소에서 떼어 띄우고(창 없음, 출력은 help-server/logs/server.log) 이 프로세스는 포트를 닫은 뒤 끝난다 — 포트는 닫힌 뒤에야 새 프로세스가 잡으므로 겹치지 않는다.
  * setup.cmd 창에서 띄운 서버라면 그 창의 node 는 끝나고(pause 가 남음) 새 서버는 숨은 채로 돈다. */
 function scheduleRestart(why) {
-  const idle = () => !running && !classifying && !siteFetch.busy();
+  const idle = () => !running && !classifying && !siteFetch.busy() && !scanner.busy();
   if (!restartTimer) {
     const go = () => { if (!idle()) { restartTimer = setTimeout(go, 5000); return; } restartTimer = null; restartSelf(why); };
     restartTimer = setTimeout(go, 700);   // 응답이 나간 뒤
@@ -408,7 +419,7 @@ const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
     if (req.method === 'GET' && u.pathname === '/health') {
       return send(res, 200, { ok: true, name: 'krx-help', pid: process.pid, version: manifestVersion(), repo: ROOT, model: MODEL, cli: cliVersion, busy: running ? running.job.id : '',   // pid: 브릿지 실행기의 [서버 다시 띄우기](native/host.js restart)가 끌 프로세스
-        session: !!(state.session && Date.now() - state.session.at < RESUME_MS), git: true, gitShare: true, images: shots.MAX, classify: FAST_MODEL, classifyPtcl: true, staff: STAFF_MODEL, staffFiles: true, allow: STAFF_MODEL, minutes: FAST_MODEL,
+        session: !!(state.session && Date.now() - state.session.at < RESUME_MS), git: true, gitShare: true, images: shots.MAX, classify: FAST_MODEL, classifyPtcl: true, staff: STAFF_MODEL, staffFiles: true, allow: STAFF_MODEL, minutes: FAST_MODEL, scan: SCAN_MODEL,
         fetch: siteFetch.available() ? '' : FETCH_MODEL, fetchNote: siteFetch.available(), fetchBusy: siteFetch.busy(), fetchRelay: true });   // fetchRelay: 확장 중계 찾아오기(디버그 포트 없이 — site-fetch/index.js relay, 2026-12-02)
     }
     if (u.pathname === '/fetch' || u.pathname.startsWith('/fetch/')) return fetchRoute(req, res, u);   // 증빙 찾아오기 (site-fetch/)
@@ -438,6 +449,14 @@ const server = http.createServer(async (req, res) => {
       if (r.committed) { gitFetchedAt = 0; console.log(`[${new Date().toLocaleTimeString()}] 구독 청구 틀 깃 공유 ${doc.items.length}곳 — 커밋 ${r.committed}${r.pushed ? ' · 올림' : ` · ${r.why || ''}`}`); }
       return send(res, 200, Object.assign({ count: doc.items.length }, r));
     }
+    if (req.method === 'GET' && u.pathname === '/scan') {   // 설정 › 스캔: 폴더(?folder= — 비면 OneDrive\FBKR_SCAN) · 남은 새 스캔 파일(?pattern=) · 진행 · 최근 이력 (help-server/scan.js status)
+      return send(res, 200, scanner.status({ folder: u.searchParams.get('folder') || '', pattern: u.searchParams.get('pattern') || '' }));
+    }
+    if (req.method === 'POST' && u.pathname === '/scan/run') {   // 근무시간 알람(background.js scanTick)·[지금 확인]: { folder, pattern, guide, max, why } → 바로 답하고 뒤에서 파일마다 Claude 로 앞 3쪽 읽고 이름 바꿈
+      const r = scanner.start(await readBody(req));
+      return send(res, r.ok ? 200 : 400, r);
+    }
+    if (req.method === 'POST' && u.pathname === '/scan/cancel') { await readBody(req); return send(res, 200, scanner.cancel()); }
     if (req.method === 'GET' && u.pathname === '/job') {
       const job = findJob(u.searchParams.get('id') || '');
       if (!job) return send(res, 404, { ok: false, kind: 'nojob', error: '그 작업 기록이 없습니다' });
@@ -485,7 +504,7 @@ function fetchRoute(req, res, u) {
 
 server.on('error', (e) => { console.error(e && e.code === 'EADDRINUSE' ? `포트 ${PORT} 를 이미 쓰고 있습니다 (Help 서버가 이미 떠 있거나 KRX_HELP_PORT 로 다른 포트 지정)` : e); process.exit(1); });
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`확장 Help Chat 서버 http://127.0.0.1:${PORT}  저장소 ${ROOT}  모델 ${MODEL}  권한 ${PERMISSION}  자동 분류 ${FAST_MODEL}  증빙 찾아오기 ${siteFetch.available() || FETCH_MODEL}  참여연구원 변경 도우미 ${STAFF_MODEL}`);
+  console.log(`확장 Help Chat 서버 http://127.0.0.1:${PORT}  저장소 ${ROOT}  모델 ${MODEL}  권한 ${PERMISSION}  자동 분류 ${FAST_MODEL}  증빙 찾아오기 ${siteFetch.available() || FETCH_MODEL}  참여연구원 변경 도우미 ${STAFF_MODEL}  스캔 이름 ${SCAN_MODEL}`);
   if (process.env.KRX_HELP_RESTARTED) console.log(`[${new Date().toLocaleTimeString()}] 업데이트 뒤 다시 시작 — ${process.env.KRX_HELP_RESTARTED}`);
   const tryVersion = (bins) => execFile(bins[0], ['--version'], { env: childEnv(), windowsHide: true }, (err, out) => {
     if (err) return bins.length > 1 ? tryVersion(bins.slice(1)) : console.error('claude CLI 를 실행하지 못했습니다 — 설치·로그인(claude) 뒤 다시 시도하세요');
@@ -493,4 +512,4 @@ server.listen(PORT, '127.0.0.1', () => {
   });
   tryVersion(claudeBins());
 });
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (running) killTree(running.child); siteFetch.cancel(siteFetch.busy(), '서버 종료'); process.exit(0); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (running) killTree(running.child); scanner.cancel(); siteFetch.cancel(siteFetch.busy(), '서버 종료'); process.exit(0); });

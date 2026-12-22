@@ -16,3 +16,6 @@ site-fetch-out/
 # 브릿지 실행기(native/install.ps1)가 이 PC 에 맞춰 만드는 것 — node 경로 · 확장 ID
 native/krx-help-host.cmd
 native/com.krs.krx_help.json
+
+# 스캔 파일 이름 바꾸기 기록 (help-server/scan.js — 바꾼 이력 · 못 바꾼 파일)
+help-server/.scan.json

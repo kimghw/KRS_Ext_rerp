@@ -5,7 +5,8 @@ importScripts('lib/format.js', 'lib/settings.js', 'lib/rnd-api.js', 'lib/hr-api.
   'lib/research.js', 'lib/research-sync.js',   // 연구개발계획서(연구내용) 참조 · 공유 (Plus) 의 연구내용 병합 규칙(merge)
   'lib/staff.js', 'lib/staff-sync.js', 'lib/collect.js',   // 사업비(참여연구원 참여율·지급액 계획, 0.8.7) · 공유 (Plus) 의 사업비 병합 규칙(merge) · 참여연구원 자료 요청(SharePoint 응답 목록 · 팀즈 딥 링크 · 응답 취합, 0.8.9 — 배선은 아래 collect*)
   'lib/sp-store.js', 'lib/prjdoc.js', 'lib/prjdoc-sync.js',   // 공유 (Plus, 2026-10-18 부터 SharePoint 폴더의 과제별 JSON 파일): sp-store 저장소 접근(브라우저 로그인 쿠키 · 작업 탭) · prjdoc 문서 모양·병합 · prjdoc-sync 과제별 차례 — 배선은 아래 shareSync
-  'lib/sites-sync.js');   // 공유 (Plus) 의 자주 사용 가맹점(밑폴더/common/가맹점.json — 내 파일 쓰기 + 동료 파일 읽어 합치기, 2026-10-22) 차례 — 병합은 lib/fetch-sites.js mergeShared
+  'lib/sites-sync.js',
+  'lib/scan-core.js');   // 스캔 파일 이름 바꾸기(2026-12-22): 근무시간 판정 — 배선은 아래 scanTick   // 공유 (Plus) 의 자주 사용 가맹점(밑폴더/common/가맹점.json — 내 파일 쓰기 + 동료 파일 읽어 합치기, 2026-10-22) 차례 — 병합은 lib/fetch-sites.js mergeShared
 
 const CACHE_KEY = 'cache';
 const CAPTURE_KEY = 'captureLog';
@@ -598,7 +599,7 @@ chrome.runtime.onInstalled.addListener(() => {   // 설치/업데이트/재로�
     .then(injectClaimHelperIntoOpenErpTabs)
     .then(injectHrIntoOpenTabs)
     .then(injectMailDragIntoOpenTabs)
-    .then(() => { scheduleAlarm(); refresh(true).catch(() => {}); });
+    .then(() => { scheduleAlarm(); scanSchedule().catch(() => {}); refresh(true).catch(() => {}); });
   sitesGitMerge(false).catch(() => {});   // 깃 공유 가맹점(shared/fetch-sites.json) — 깃 받기 뒤 다시 불러오면 여기서 합쳐짐
   // 열려 있는 eClass 홈 탭은 옛 콘텐츠 스크립트가 남아 통신이 끊기므로 새로고침
   try {
@@ -608,7 +609,7 @@ chrome.runtime.onInstalled.addListener(() => {   // 설치/업데이트/재로�
     });
   } catch (e) {}
 });
-chrome.runtime.onStartup.addListener(() => { ensureHrRules(); scheduleAlarm(); getCache().then(updateBadge); helpAutoStart('startup').catch(() => {}); sitesGitMerge(false).catch(() => {}); });   // 브라우저를 켜면 Help 서버도 (없으면 · 실행기가 등록돼 있으면)
+chrome.runtime.onStartup.addListener(() => { ensureHrRules(); scheduleAlarm(); scanSchedule().catch(() => {}); getCache().then(updateBadge); helpAutoStart('startup').catch(() => {}); sitesGitMerge(false).catch(() => {}); });   // 브라우저를 켜면 Help 서버도 (없으면 · 실행기가 등록돼 있으면)
 
 /* 툴바 아이콘 클릭 → 사이드 패널(기본, 0.8.5) 또는 팝업 창(설정 actionPopup). 둘 다 같은 popup/popup.html 이고 어디에 떴는지는 popup/mode.js 가 가린다.
  * manifest 에는 default_popup 을 두지 않는다(아이콘 클릭이 기본으로 팝업을 열지 않게). 워커가 뜰 때마다·설정이 바뀔 때마다 맞춘다:
@@ -648,7 +649,7 @@ chrome.action.onClicked.addListener((tab) => {
   try { if (chrome.sidePanel && chrome.sidePanel.open && tab && tab.windowId != null) chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {}); } catch (e) {}   // await 없이 먼저 — 제스처가 살아 있을 때
   applySidePanel();
 });
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) { refresh(true).catch(() => {}); shareSync('alarm').catch(() => {}); collectPoll().catch(() => {}); } else if (a.name === GIT_RELOAD_ALARM) gitReloadIfPending().catch(() => {}); });   // gitReload: 받기 뒤 청구서 작성이 끝나기를 기다리는 확장 다시 불러오기   // 자동 갱신 때 공유 (Plus) 도 (켜져 있을 때만 실제 동작)
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) { refresh(true).catch(() => {}); shareSync('alarm').catch(() => {}); collectPoll().catch(() => {}); } else if (a.name === GIT_RELOAD_ALARM) gitReloadIfPending().catch(() => {}); else if (a.name === SCAN_ALARM) scanTick('alarm').catch(() => {}); });   // gitReload: 받기 뒤 청구서 작성이 끝나기를 기다리는 확장 다시 불러오기   // 자동 갱신 때 공유 (Plus) 도 (켜져 있을 때만 실제 동작)
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[KRX_SITES.KEY] && Date.now() - sitesSelfAt > 3000) {   // 자주 사용 가맹점을 고침(설정 페이지·패널 등록·찾아오기가 남긴 찾는 방법) → 공유 (Plus) 가맹점 파일도 4초 뒤 (마지막 결과만 바뀐 것·동기화가 받은 것은 빼고)
@@ -659,8 +660,48 @@ chrome.storage.onChanged.addListener((changes, area) => {
     settingsGen++;   // 진행 중인 조회가 있으면 끝난 뒤 새 설정으로 한 번 더 돌게 함
     applySidePanel();   // 공유 (Plus) 의 폴더 캐시(shareFolder)는 설정 folder 와 견주어 쓰므로 여기서 지울 것이 없다 (shareCfg)
     chrome.storage.local.remove(CACHE_KEY).then(() => { scheduleAlarm(); refresh(true).catch(() => {}); });
+    scanSchedule().catch(() => {});   // 스캔 확인을 켜고 끄거나 간격을 바꿈
   }
 });
+
+/* ----- 스캔 파일 이름 바꾸기 (2026-12-22 사용자 "근무시간중 한시간 간격으로 확인해서 새로운 스캔파일을 읽고 앞에 3페이지정도만 읽고 파일이름을 변경") -----
+ * 파일을 읽고 이름을 바꾸는 일은 Help 서버(help-server/scan.js)가 하고, 여기는 언제 부를지만: 알람 scanTick(설정 scan.intervalMin, 기본 60분)마다 켜져 있고 근무시간(KRX_SCAN.inWorkHours)이면
+ * POST /scan/run { folder, pattern, guide, max } — 서버는 바로 답하고 뒤에서 돈다. 결과 요약은 storage.local.scanStatus(설정 › 스캔이 보임). 서버가 없으면 자동 실행(helpAutoStart)을 한 번 시도하고 다음 차례에.
+ * 설정 › 스캔의 [지금 확인](메시지 scanRun — 저장 전 칸 값 msg.scan)은 꺼져 있어도·근무시간 밖이어도 돈다. scanStatus · scanCancel 은 GET /scan · POST /scan/cancel 을 그대로 넘김 */
+const SCAN_ALARM = 'scanTick';
+async function scanSchedule() {
+  const c = KRX_SCAN.cfgOf((await KRX_SETTINGS.load()).scan);
+  const cur = await chrome.alarms.get(SCAN_ALARM);
+  if (!c.enabled) { if (cur) await chrome.alarms.clear(SCAN_ALARM); return; }
+  if (cur && cur.periodInMinutes === c.intervalMin) return;   // 그대로면 다시 만들지 않음(설정을 저장할 때마다 차례가 밀리지 않게)
+  await chrome.alarms.create(SCAN_ALARM, { delayInMinutes: 1, periodInMinutes: c.intervalMin });
+}
+async function scanHelp(pathq, body) {
+  const url = KRX_LLM.baseUrl(((await KRX_SETTINGS.load()).help || {}).url);
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 15000);
+  try {
+    const res = await fetch(url + pathq, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal } : { cache: 'no-store', signal: ac.signal });
+    let j = null; try { j = await res.json(); } catch (e) {}
+    if (res.status === 404 && !(j && j.kind)) return { ok: false, kind: 'old', error: 'Help 서버가 이전 버전이라 스캔 이름 바꾸기가 없습니다 — 서버를 다시 띄우세요(제목 줄 서버 아이콘 · 설정 › LLM 설정 › 서버 다시 띄우기)' };
+    return j && typeof j === 'object' ? j : { ok: false, error: `Help 서버 응답 ${res.status}` };
+  } catch (e) { return { ok: false, kind: 'offline', error: `Help 서버에 연결할 수 없습니다 (${url}) — 서버를 띄우면 다음 확인 때 합니다` }; }
+  finally { clearTimeout(t); }
+}
+async function scanTick(why, over) {
+  const s = await KRX_SETTINGS.load();
+  const raw = Object.assign({}, s.scan || {}, over || {});
+  const c = KRX_SCAN.cfgOf(raw);
+  if (why === 'alarm' && (!c.enabled || !KRX_SCAN.inWorkHours(raw))) return { ok: true, skipped: !c.enabled ? 'off' : 'hours' };
+  const st = await KRX_LLM.probe((s.help || {}).url, false).catch(() => null);
+  let r;
+  if (!st || !st.ok) {
+    if (why === 'alarm') helpAutoStart('scan').catch(() => {});
+    r = { ok: false, kind: 'offline', error: (st && st.error) || 'Help 서버에 연결할 수 없습니다' };
+  } else r = await scanHelp('/scan/run', { folder: c.folder, pattern: c.pattern, guide: c.guide, max: c.max, why });
+  const out = { at: Date.now(), why, ok: !!r.ok, started: !!r.started, running: !!r.running, total: Number(r.total) || 0, left: Number(r.left) || 0, folder: String(r.folder || ''), error: r.ok ? '' : String(r.error || '') };
+  try { await chrome.storage.local.set({ scanStatus: out }); } catch (e) {}
+  return Object.assign({}, r, { status: out });
+}
 
 /* ----- 공유 (Plus) v2: 예상 비용(lib/plan.js) · 연구내용(lib/research.js) · 사업비(lib/staff.js — 예산 줄·참여인력) · 변경이력(lib/staff-ui.js shareChanges) · 과제 별칭(projectAliases) ↔ SharePoint(OneDrive) 공유 폴더의 **과제별 폴더**. 여기는 배선만 -----
  * 2026-10-18 사용자 결정으로 저장소가 원노트 페이지(KR_MS365_mcp MCP 서버 → Graph 직접 로그인)에서 폴더의 파일로 바뀌고("원노트 공유는 mcp 없어도 되긴하지? … mcp 없이 grph api 하지 않고 브라우저 토큰으로 하라고"), 같은 날 저녁 과제별 폴더·연차 파일로 다시 정해졌다:
@@ -1965,6 +2006,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'gitPull': return await gitPull();                   // 받기(Help 서버 POST /git/pull, git pull --ff-only) → gitStatus(받기 완료 ✓ — 확장 파일이 바뀌었으면 reload 표시와 함께) · 서버 파일이 바뀌어 서버가 스스로 다시 뜨면 몇 초 뒤 LLM 연결을 다시 확인
       case 'helpStart': return await helpStart(msg.cmd, msg.force);   // cmd 'restart' = 설정 페이지 [서버 다시 띄우기]               // 제목 줄 [서버 실행] — 네이티브 호스트(native/host.js)로 Help 서버를 창 없이 띄우고 연결 다시 확인 (2026-11-27)
       case 'gitReload': setTimeout(() => chrome.runtime.reload(), 150); return { ok: true };   // 받은 것을 바로 반영 — 받기 완료(✓) 단추·확장 새로고침을 눌렀을 때 (받기 뒤에는 저절로도 다시 불러옴 — gitReloadSoon, 2026-11-27; 그 전 2026-10-22 엔 누를 때만)
+      case 'scanRun': return await scanTick('manual', msg.scan && typeof msg.scan === 'object' ? msg.scan : null);   // 설정 › 스캔 [지금 확인] — 저장 전 칸 값으로, 꺼져 있어도·근무시간 밖이어도 (2026-12-22)
+      case 'scanStatus': { const c = KRX_SCAN.cfgOf(msg.scan || (await KRX_SETTINGS.load()).scan); return await scanHelp(`/scan?folder=${encodeURIComponent(c.folder)}&pattern=${encodeURIComponent(c.pattern)}`); }   // 설정 › 스캔: 폴더 · 남은 새 스캔 · 진행 · 이력 (GET /scan)
+      case 'scanCancel': return await scanHelp('/scan/cancel', {});
       case 'llmProbe': return await KRX_LLM.probe(msg.url, !!msg.force);   // LLM(Help 서버) 연결 확인 — 설정 페이지 LLM 설정 탭(연결 확인 · 주기 확인). 결과는 storage.local.llmStatus 에도 (lib/llm.js)
       case 'prepSetFileKind': return { ok: true, entry: await KRX_PREP_STORE.setFileKind(String(msg.key || ''), String(msg.id || ''), String(msg.kind || '')) };   // 첨부 파일 종류 → 이름 바꾸기
       case 'prepRemoveFile': return { ok: true, entry: await KRX_PREP_STORE.removeFile(String(msg.key || ''), String(msg.id || '')) };

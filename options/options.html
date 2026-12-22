@@ -12,12 +12,13 @@
   <div><p class="settings-eyebrow">R&amp;D ERP 현황</p><h1>설정</h1><p class="settings-subtitle">업무에 맞게 화면과 자동화 기능을 설정하세요.</p></div>
 </header>
 
-<!-- 탭: 일반 설정 · LLM 설정 · 공유 (Plus) (options.js showTab — 주소 #llm 또는 #fetch…(패널의 ⚙ #fetch=<id> · 자주 사용 등록 #fetch-new=…)면 LLM 설정, #share 면 공유 (Plus)). 저장 버튼은 세 탭 공통.
+<!-- 탭: 일반 설정 · LLM 설정 · 공유 (Plus) · 스캔 (options.js showTab — 주소 #llm 또는 #fetch…(패널의 ⚙ #fetch=<id> · 자주 사용 등록 #fetch-new=…)면 LLM 설정, #share 면 공유 (Plus), #scan 이면 스캔(2026-12-22)). 저장 버튼은 세 탭 공통.
      LLM 설정 탭 이름 옆 칩은 Help 서버(LLM) 연결 상태(options.js probeLlm → background lib/llm.js). LLM 으로 하는 기능(자동 분류 · Help Chat · 증빙 찾아오기 — 가맹점 등록까지)은 전부 LLM 설정 탭에 있고 연결돼야 켜진다 -->
 <nav class="tabs" role="tablist" aria-label="설정 탭">
   <button type="button" role="tab" class="tab" id="tab-main" data-tab="main" aria-controls="panel-main panel-diagnostics" aria-selected="true">일반 설정</button>
   <button type="button" role="tab" class="tab" id="tab-llm" data-tab="llm" aria-controls="panel-llm" aria-selected="false" tabindex="-1">LLM 설정<span id="llmBadge" class="tab-badge"></span></button>
   <button type="button" role="tab" class="tab" id="tab-share" data-tab="share" aria-controls="panel-share" aria-selected="false" tabindex="-1">공유 (Plus)<span id="shareBadge" class="tab-badge"></span></button>
+  <button type="button" role="tab" class="tab" id="tab-scan" data-tab="scan" aria-controls="panel-scan" aria-selected="false" tabindex="-1">스캔<span id="scanBadge" class="tab-badge"></span></button>
 </nav>
 
 <form id="form">
@@ -564,6 +565,40 @@
   </div>
   </div>
 
+  <!-- 스캔 탭 (2026-12-22 사용자 "근무시간중 한시간 간격으로 확인해서 새로운 스캔파일을 읽고 앞에 3페이지정도만 읽고 파일이름을 변경 … 설정에 스캔 탭"): 설정 scan.*(lib/settings.js) · 알람 background.js scanTick ·
+       파일을 읽고 이름을 바꾸는 일은 Help 서버(help-server/scan.js). 이 탭은 열려 있는 동안 GET /scan(메시지 scanStatus)으로 폴더 · 남은 새 스캔 · 진행 · 이력을 보인다(options.js scanLoad) -->
+  <div class="tab-panel" id="panel-scan" role="tabpanel" aria-labelledby="tab-scan" data-panel="scan" hidden>
+  <section class="card" id="scanCard">
+    <h2>스캔 파일 이름 자동 바꾸기 <span id="scanState" class="llm-state"></span></h2>
+    <p class="section-description">복합기로 스캔해 OneDrive 폴더에 들어온 파일(<code>20261221161938.pdf</code> 처럼 스캐너가 붙인 이름)을 근무시간 중에 확인해, 앞 3쪽만 읽고 내용에 맞는 이름으로 바꿉니다.</p>
+    <p class="help">이 PC 의 파일을 다루는 일이라 <b>Help 서버</b>(LLM 설정 › LLM 연결)가 떠 있어야 합니다. 서버가 파일마다 사본을 임시 폴더에 두고 Claude(빠른 모델)에 앞 3쪽만 읽혀 이름을 짓고, 원본은 내용·위치 그대로 <b>이름만</b> 바꿉니다. 같은 이름이 있으면 " (2)" 를 붙입니다.
+      이름을 바꾼 파일은 다시 보지 않고, 읽을 수 없는 스캔(빈 쪽 등)이나 세 번 실패한 파일은 그대로 둡니다. 방금 들어와 아직 쓰는 중인 파일(1분 안)은 다음 확인 때 봅니다. 파일 하나에 10~20초, 비용은 1센트 안쪽입니다.</p>
+    <label class="check"><input type="checkbox" id="scanEnabled"> 근무시간 중 정한 간격마다 새 스캔 파일을 확인해 <b>이름 바꾸기</b></label>
+    <div class="grid">
+      <label class="wide">스캔 폴더 <input type="text" id="scanFolder" spellcheck="false" placeholder="비우면 %OneDriveCommercial%\FBKR_SCAN — 이 PC 의 회사 OneDrive 아래 FBKR_SCAN"><span class="field-hint" id="scanFolderHint"></span></label>
+      <label>확인 간격 <select id="scanInterval"><option value="30">30분</option><option value="60">1시간</option><option value="120">2시간</option><option value="240">4시간</option></select></label>
+      <label>한 번에 최대 <input type="number" id="scanMax" min="1" max="30"> 개 (나머지는 다음 확인 때)</label>
+      <label>근무 시작 <input type="time" id="scanStart"></label>
+      <label>근무 끝 <input type="time" id="scanEnd"></label>
+      <div class="wide">근무 요일
+        <div class="inline-checks" id="scanDays">
+          <label class="check"><input type="checkbox" value="1"> 월</label><label class="check"><input type="checkbox" value="2"> 화</label><label class="check"><input type="checkbox" value="3"> 수</label><label class="check"><input type="checkbox" value="4"> 목</label><label class="check"><input type="checkbox" value="5"> 금</label><label class="check"><input type="checkbox" value="6"> 토</label><label class="check"><input type="checkbox" value="0"> 일</label>
+        </div>
+      </div>
+      <label class="wide">이름 규칙 <textarea id="scanGuide" rows="3" maxlength="400"></textarea><span class="field-hint">Claude 에 그대로 줍니다(400자). 비우면 기본 규칙(칸에 흐리게 보이는 글).</span></label>
+      <label class="wide">새 스캔 파일로 볼 이름 — 정규식, 고급 <input type="text" id="scanPattern" spellcheck="false"><span class="field-hint">비우면 스캐너가 붙이는 12~14자리 날짜·시각 이름(PDF·JPG·PNG). 이 꼴의 파일만 바꿉니다.</span></label>
+    </div>
+    <div class="row"><button type="button" id="btnScanRun" class="btn">지금 확인</button><button type="button" id="btnScanCancel" class="btn" hidden>멈추기</button><span id="scanRunStatus" class="status" role="status"></span></div>
+    <p class="help">설정을 바꾼 뒤 아래 <b>저장</b>을 눌러야 자동 확인에 반영됩니다. [지금 확인]은 저장하지 않은 칸 값으로, 꺼져 있어도·근무시간 밖이어도 바로 합니다.</p>
+  </section>
+  <section class="card" id="scanListCard">
+    <h2>새 스캔 파일 <span id="scanPendingCount" class="muted"></span></h2>
+    <ul id="scanPending" class="scan-list"></ul>
+    <h2>최근 바꾼 이름 <span id="scanLast" class="muted"></span></h2>
+    <ul id="scanHistory" class="scan-list"></ul>
+  </section>
+  </div>
+
   <div class="row sticky" aria-label="설정 저장">
     <button type="submit" class="btn primary">저장</button>
     <button type="button" id="btnReset" class="btn">기본값으로</button>
@@ -612,6 +647,7 @@
 <script src="../lib/sub-share.js"></script><!-- [깃에 공유]가 같이 올리는 구독 청구 틀 -->
 <script src="../lib/help-setup.js"></script>
 <script src="../lib/claude-api.js"></script>
+<script src="../lib/scan-core.js"></script><!-- 스캔 탭: 기본 이름 규칙·스캐너 이름 꼴·근무시간 판정 -->
 <script src="../lib/collect.js"></script><!-- 팀즈 글 템플릿 칸의 기본 템플릿(KRX_COLLECT.TEMPLATE) 표시 -->
 <script src="fetch-chat.js"></script>
 <script src="options.js"></script>
