@@ -57,7 +57,8 @@ function clean(body) {
   if (!docs.length) docs.push('거래명세서');
   const optional = Array.from(new Set((Array.isArray(site.optional) ? site.optional : []).map((d) => str(d, 20)).filter((d) => docs.includes(d))));   // 있으면 받는 서류(확장 lib/fetch-sites.js EXTRA — 강의의 수료증): 사이트가 아직 주지 않으면 찾아다니지 말고 missing 만
   return {
-    mail: ['gmail', 'outlook'].includes(b.mail) ? b.mail : '',   // 찾는 곳: 메일함 먼저 (mailStart)
+    mail: ['gmail', 'outlook'].includes(b.mail) ? b.mail : '',   // 메일에서도 찾기
+    mailAfter: !!b.mailAfter,   // 사이트에서 먼저 찾고 못 찾은 서류만 메일에서 (2026-12-30, 기본) — 아니면 메일함 먼저 (mailStart)
     site: { label: str(site.label, 60) || host.replace(/^www\./, ''), url, host, kind: KINDS[site.kind] ? site.kind : 'other', docs, optional, hint: str(site.hint, LIMIT.hint), howto: str(site.howto, LIMIT.howto), browser: str(site.browser, 120) },   // browser: 가맹점이 고른 Chrome — 바탕화면 바로가기 이름·디버그 포트·주소 (chrome.js parseSpec), 프롬프트에는 넣지 않음
     cred: { id: raw(cred.id), pw: raw(cred.pw) },
     tx: { shop: str(tx.shop, 80), amount: Number(tx.amount) || 0, usedDate: str(tx.usedDate, 30), abroad: !!tx.abroad, appr: str(tx.appr, 30), project: str(tx.project, 120), ptcl: str(tx.ptcl, 200), type: str(tx.type, 60), prevRef: str(tx.prevRef, 80) },
@@ -121,7 +122,7 @@ function loginHosts(input) {
 }
 function mailStart(input) {
   const m = MAIL[input.mail];
-  if (!m) return '';
+  if (!m || input.mailAfter) return '';
   return input.mail === 'gmail' ? `${m.url}#search/${encodeURIComponent(mailQuery(input))}` : m.url;
 }
 
@@ -139,14 +140,17 @@ function build(input) {
   if (tx.ptcl) lines.push(`- 사용자가 적은 청구내역(적요): ${tx.ptcl}`);
   if (tx.type) lines.push(`- 청구종류: ${tx.type}`);
   if (tx.project) lines.push(`- 연구 과제: ${tx.project}`);
-  lines.push('', '사이트', `- 주소: ${site.url} ${input.mail && MAIL[input.mail] ? '(메일에서 못 찾은 서류가 있을 때만 — open 으로 새 탭에)' : input.borrowed ? '— 사용자가 평소 브라우저에 열어 둔 그 사이트 탭(로그인된 화면 그대로)을 첫 탭으로 씀' : '(첫 탭에 열려 있음)'}`, `- 로그인: ${cred.id || cred.pw ? `등록돼 있음 — login 명령으로 넣기${cred.id ? '' : ' (비밀번호만)'}` : '등록된 로그인 정보 없음 — 이미 로그인돼 있지 않으면 사용자가 열린 창에서 로그인해야 함'}`);
+  lines.push('', '사이트', `- 주소: ${site.url} ${input.mail && MAIL[input.mail] && !input.mailAfter ? '(메일에서 못 찾은 서류가 있을 때만 — open 으로 새 탭에)' : input.borrowed ? '— 사용자가 평소 브라우저에 열어 둔 그 사이트 탭(로그인된 화면 그대로)을 첫 탭으로 씀' : '(첫 탭에 열려 있음)'}`, `- 로그인: ${cred.id || cred.pw ? `등록돼 있음 — login 명령으로 넣기${cred.id ? '' : ' (비밀번호만)'}` : '등록된 로그인 정보 없음 — 이미 로그인돼 있지 않으면 사용자가 열린 창에서 로그인해야 함'}`);
   if (input.mail && MAIL[input.mail]) {
     const m = MAIL[input.mail], q = mailQuery(input);
-    lines.push('', `메일에서 먼저 찾기 (${m.label})`,
-      `- 첫 탭은 사이트가 아니라 이 브라우저에 로그인된 ${m.label} 메일함이다${input.borrowed ? '(사용자가 열어 둔 메일 탭)' : ''}${input.mail === 'gmail' ? ` — 검색어 "${q}" 로 검색한 화면` : ` — 검색칸에 "${q.replace(/[{}]/g, '').replace(/ after:.*$/, '')}" 와 결제일 앞뒤 며칠을 넣어 검색`}. 결과가 없으면 검색어를 바꿔(가맹점 영문 이름·결제 대행사 이름 stripe·paddle 등·receipt·invoice·영수증·결제) 다시 검색한다.`,
+    const words = q.replace(/[{}]/g, '').replace(/ after:.*$/, '');
+    const url = input.mail === 'gmail' ? `${m.url}#search/${encodeURIComponent(q)}` : m.url;
+    lines.push('', input.mailAfter ? `사이트에 없으면 메일에서 찾기 (${m.label})` : `메일에서 먼저 찾기 (${m.label})`,
+      input.mailAfter ? `- 위 사이트에서 먼저 찾는다. 필요한 서류를 모두 받았으면 메일은 열지 않는다. 사이트에 이 결제가 없거나 서류를 주지 않거나, 로그인돼 있지 않고 등록된 로그인 정보로도 들어갈 수 없으면(사용자의 로그인을 waitfor 로 기다리기 전에) open ${url} 로 메일함을 새 탭에 열어 ${input.mail === 'gmail' ? '검색 결과를 본다' : `검색칸에 "${words}" 와 결제일 앞뒤 며칠을 넣어 검색한다`}. 결과가 없으면 검색어를 바꿔(가맹점 영문 이름·stripe·paddle·receipt·invoice·영수증·결제) 다시 검색한다. 메일에도 없고 사이트 로그인이 문제였으면 그때 사이트 탭에서 waitfor 로 로그인을 기다린다.`
+      : `- 첫 탭은 사이트가 아니라 이 브라우저에 로그인된 ${m.label} 메일함이다${input.borrowed ? '(사용자가 열어 둔 메일 탭)' : ''}${input.mail === 'gmail' ? ` — 검색어 "${q}" 로 검색한 화면` : ` — 검색칸에 "${words}" 와 결제일 앞뒤 며칠을 넣어 검색`}. 결과가 없으면 검색어를 바꿔(가맹점 영문 이름·결제 대행사 이름 stripe·paddle 등·receipt·invoice·영수증·결제) 다시 검색한다.`,
       '- 이 결제(날짜·금액·가맹점)의 영수증·청구서·결제 확인 메일을 찾는다. 검색 결과 목록에서 이 결제와 맞는 메일만 열고, 상관없는 메일은 열거나 읽지 않는다(사용자의 다른 메일 내용은 보지 않는다).',
       '- 메일에 PDF 첨부(Receipt·Invoice·영수증·청구서)가 있으면 그 첨부를 download(첨부의 내려받기 단추) 또는 saveurl(첨부 주소)로 받는다. 첨부가 없고 메일 본문이 영수증이면 그 메일을 인쇄 화면으로 열어 pdf 로 저장한다. 메일 본문의 "영수증 보기"·"Download receipt" 링크가 있으면 그 링크로 받아도 된다.',
-      `- 메일에서 못 찾은 서류만 아래 사이트(${site.url})로 가서 찾는다. 메일함 탭은 닫지 말고 open 으로 사이트를 새 탭에 연다.`);
+      ...(input.mailAfter ? [] : [`- 메일에서 못 찾은 서류만 아래 사이트(${site.url})로 가서 찾는다. 메일함 탭은 닫지 말고 open 으로 사이트를 새 탭에 연다.`]));
     const mg = guideFor(m.host);
     if (mg) lines.push(`- ${m.label} 에 대해 알려진 것: ${mg.replace(/\n/g, ' ')}`);
   }

@@ -94,6 +94,8 @@ Claude ─ node cdp.mjs <명령> ─ POST /fetch/relay/call ─▶ Help 서버 �
 
 ## 메일에서 찾기 (기본 Gmail, 2026-12-02)
 
+**2026-12-30 부터 기본은 서비스 사이트 먼저, 없으면 Outlook 웹**(`help.fetchFrom` = `site-outlook` → 요청의 `mail: 'outlook', mailAfter: true` — 첫 탭은 사이트, 메일함은 필요할 때 Claude 가 새 탭으로). 아래는 메일 먼저(`mailAfter` 없음)일 때.
+
 사용자 "찾기 자체를 메일로 하면 되잖아": 설정 › LLM 설정 › 증빙 찾아오기의 **찾는 곳**(`help.fetchMail` — `gmail` 기본 · `outlook` · 빈 값 = 사이트에서만)을 확장이 `POST /fetch` 의 `mail` 로 보내면, 첫 탭을 가맹점 사이트 대신 **메일함 검색 화면**으로 엽니다(`prompt.js mailStart` — Gmail 은 `#search/{이름 도메인 가맹점} after:<사용일-3> before:<사용일+4>`, Outlook 은 메일함을 열고 Claude 가 검색칸에). 그 메일 탭이 이미 열려 있으면 그 탭을 검색 화면으로 옮겨 쓰고 끝나면 처음 주소로 되돌립니다.
 Claude 는 검색 결과에서 이 결제와 맞는 메일만 열어 PDF 첨부(Receipt·Invoice)를 받거나 메일을 인쇄 화면으로 PDF 저장하고, **메일에 없는 서류만** 사이트로 갑니다(강의 수강증 등). 사이트 로그인이 풀려 있어도 됩니다. 메일함 안내는 `sites/gmail.md` · `sites/outlook.md`(아직 실제 찾아오기로 확인 전). 실측(2026-12-02): 확장 중계로 Gmail 검색 화면 열기 — 결과 2건(내용은 보지 않음).
 

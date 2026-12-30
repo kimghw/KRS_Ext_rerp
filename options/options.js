@@ -813,7 +813,7 @@
     $('helpPtclGuide').value = hp.ptclGuide || '';
     $('helpFetch').checked = hp.fetch !== false;   // 증빙 찾아오기 켜기 (LLM 설정 탭 — 가맹점 등록도 같은 탭)
     $('helpSubAuto').checked = hp.subAuto !== false;   // 구독 자동 청구 (lib/sub-auto.js)
-    $('helpFetchMail').value = ['gmail', 'outlook', ''].includes(hp.fetchMail) ? hp.fetchMail : S.DEFAULTS.help.fetchMail;
+    $('helpFetchFrom').value = ['site-outlook', 'site-gmail', 'outlook', 'gmail', 'site'].includes(hp.fetchFrom) ? hp.fetchFrom : S.DEFAULTS.help.fetchFrom;
     scanFill(s.scan || {});   // 스캔 탭 (2026-12-22)   // 찾는 곳: 메일(Gmail·Outlook) 먼저 · 사이트만
     const ha = Object.assign({}, S.DEFAULTS.help.api, hp.api || {});   // Claude API 사용 방식·모델 (키는 storage.local — loadApiKey)
     const useV = ['auto', 'always', 'off'].includes(ha.use) ? ha.use : 'auto';   // 연결 방식 카드(#llmWayCard)의 라디오
@@ -932,7 +932,7 @@
       scan: scanRead(),   // 스캔 탭 — 스캔 파일 이름 바꾸기 (lib/scan-core.js · help-server/scan.js)
       teams: { mcpUrl: teamsBase(), template: $('teamsTemplate').value.trim().slice(0, 600) },   // 팀즈 MCP 주소(이 PC 만) · 팀즈 글 템플릿(자리표 — lib/collect.js)
       help: { enabled: $('helpEnabled').checked, url: $('helpUrl').value.trim().replace(/\/+$/, '') || S.DEFAULTS.help.url, autoStart: $('helpAutoStart').checked, autoPick: $('helpAutoPick').checked,
-        autoPtcl: $('helpAutoPtcl').checked, ptclGuide: $('helpPtclGuide').value.trim().slice(0, 300), fetch: $('helpFetch').checked, fetchMail: $('helpFetchMail').value, subAuto: $('helpSubAuto').checked, fetchDocs: kindDocsNow(),
+        autoPtcl: $('helpAutoPtcl').checked, ptclGuide: $('helpPtclGuide').value.trim().slice(0, 300), fetch: $('helpFetch').checked, fetchFrom: $('helpFetchFrom').value, subAuto: $('helpSubAuto').checked, fetchDocs: kindDocsNow(),
         api: { use: apiUseVal(), model: $('apiModel').value || S.DEFAULTS.help.api.model } },
       claimHelper: {
         enabled: $('chEnabled').checked,
