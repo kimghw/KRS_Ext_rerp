@@ -1158,7 +1158,7 @@ async function sitesGitMerge(force) {
   if (r.added || r.updated) console.log(`깃 공유 가맹점 합침: 새로 ${r.added} · 고침 ${r.updated}`);
   return { ok: true, count: doc.sites.length, added: r.added, updated: r.updated };
 }
-/* 깃 공유 구독 청구 틀(저장소의 shared/sub-claims.json — lib/sub-share.js, 2026-12-22): 그 가맹점의 틀 { type, use, ptcl, ym } | null. 구독 자동 청구(lib/sub-auto.js prefill)가
+/* 깃 공유 구독 청구 틀(저장소의 shared/sub-claims.json — lib/sub-share.js, 2026-12-22): 그 가맹점의 틀 { type, use } | null. 구독 자동 청구(lib/sub-auto.js prefill)가
  * 이 카드로 청구한 적이 없는 구독 거래의 청구 준비 칸을 채울 때 읽는다 — 확장 폴더의 파일이라 깃 받기 뒤 바로 새 내용 */
 async function subShared(site) {
   try {

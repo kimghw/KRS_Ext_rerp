@@ -40,22 +40,23 @@ test('파일에는 구독 가맹점의 청구 틀만 — 과제번호·카드·�
   assert.strictEqual(items.length, 1, '구독만');
   const text = S.textOf(items), j = JSON.parse(text);
   assert.strictEqual(j.kind, 'subClaims');
-  assert.deepStrictEqual(Object.keys(j.items[0]).sort(), ['at', 'label', 'match', 'ptcl', 'type', 'use', 'ym']);
-  assert.deepStrictEqual(j.items[0], { label: 'ChatGPT', match: 'openai', type: '소프트웨어 사용료', use: 'AI 구독', ptcl: '2026년 11월 ChatGPT 구독료', ym: '202611', at: 200 });
-  for (const bad of ['P2026-001', '1234', '77778888', '31900', 'ABCD1234', '20261105', '"reqNo"', '"day"']) assert.ok(!text.includes(bad), `${bad} 가 들어감`);
+  assert.deepStrictEqual(Object.keys(j.items[0]).sort(), ['at', 'label', 'match', 'type', 'use']);
+  assert.deepStrictEqual(j.items[0], { label: 'ChatGPT', match: 'openai', type: '소프트웨어 사용료', use: 'AI 구독', at: 200 });
+  for (const bad of ['구독료', '"ptcl"', 'P2026-001', '1234', '77778888', '31900', 'ABCD1234', '20261105', '"reqNo"', '"day"']) assert.ok(!text.includes(bad), `${bad} 가 들어감`);
   assert.deepStrictEqual(S.parse(text).items, items);
+  assert.strictEqual(S.parse(JSON.stringify({ kind: 'subClaims', items: [{ label: 'ChatGPT', match: 'openai', type: 'T', ptcl: '연구 내용' }] })).items[0].ptcl, undefined, '옛 파일의 청구내역도 버림');
   assert.strictEqual(S.parse('{"kind":"fetchSites","sites":[]}'), null);
 });
 test('가맹점마다 가장 최근 줄 하나 · 저장소의 다른 가맹점 틀은 남기고 같은 가맹점은 나중 것', () => {
-  const hist = { a: line({ ts: 100, ptcl: '옛 글' }), b: line({ ts: 300, ptcl: '새 글', card4: '9999' }) };
+  const hist = { a: line({ ts: 100, ptcl: '옛 글' }), b: line({ ts: 300, use: '새 내용', card4: '9999' }) };
   const keep = [{ label: 'Claude', match: 'anthropic', type: '소프트웨어 사용료', use: '', ptcl: 'Claude 구독료', ym: '202610', at: 50 },
     { label: 'ChatGPT', match: 'openai', type: '옛 종류', use: '', ptcl: '', ym: '202601', at: 10 }];
   const items = S.build(hist, [GPT], keep);
   assert.deepStrictEqual(items.map((x) => x.label), ['ChatGPT', 'Claude']);
-  assert.strictEqual(items[0].ptcl, '새 글');
+  assert.strictEqual(items[0].use, '새 내용');
   const newer = S.build(hist, [GPT], [Object.assign({}, keep[1], { at: 999 })]);
   assert.strictEqual(newer[0].type, '옛 종류', '저장소 쪽이 나중이면 그것');
-  assert.strictEqual(S.pick(items, { label: 'OpenAI', match: 'OPENAI, chatgpt' }).ptcl, '새 글');
+  assert.strictEqual(S.pick(items, { label: 'OpenAI', match: 'OPENAI, chatgpt' }).use, '새 내용');
   assert.strictEqual(S.pick(items, { label: 'GitHub', match: 'github' }), null);
 });
 test('받은 틀로 청구 준비 채우기: 지난 청구가 없는 구독 거래 — 자동 신청·찾아오기는 하지 않음', async () => {
@@ -67,13 +68,13 @@ test('받은 틀로 청구 준비 채우기: 지난 청구가 없는 구독 거�
   const data = { myNames: ['김가나'], projects: [{ prjNo: 'P2026-777', cards: [{ apprNo: '11112222', cardNo: '5555-0000-0000-4321', shop: 'OPENAI *CHATGPT SUBSCR', amount: 32500, usedDate: '20261205', usedTime: '101600', user: '김가나' }] }] };
   await A.scan(data);
   const key = Object.keys(store.claimPrep)[0];
-  assert.deepStrictEqual(calls, ['use AI 구독=소프트웨어 사용료', 'ptcl 2026년 12월 ChatGPT 구독료']);
+  assert.deepStrictEqual(calls, ['use AI 구독=소프트웨어 사용료'], '청구내역은 비워 둠 — LLM 이나 직접');
   assert.strictEqual(ran, 0, '자동 신청 없음');
   const st = store.subAuto[key];
   assert.strictEqual(st.state, 'skip');
   assert.ok(/지난 청구가 없음/.test(st.msg) && /깃 공유 청구 틀/.test(st.msg), st.msg);
   await A.scan(data);   // 다시 조회해도 사용자가 고른 것으로 남아 다시 쓰지 않음
-  assert.strictEqual(calls.length, 2);
+  assert.strictEqual(calls.length, 1);
   store.claimPrep = {}; store.subAuto = {}; calls.length = 0;
   A.init({ prepRun: async () => ({ ok: true }), shared: async () => null });
   await A.scan(data);
@@ -105,6 +106,10 @@ test('배선: 백그라운드·서버·설정 페이지', () => {
   assert.ok(require(path.join(root, 'lib/sub-share.js')).KRX_SUB_SHARE || KRX_SUB_SHARE, '서버의 require');
 });
 
+test('깃에 올리는 가맹점 메모에 섞인 청구서·영수증·인보이스 번호는 가림', () => {
+  const t = KRX_SITES.gitText([Object.assign({}, GPT, { hint: '청구서 ABCD1234-0001 참고', howto: '영수증 1234-5678-0001, 인보이스 G100000001 → /settings/billing 2026-12-24' })]);
+  assert.ok(!/ABCD1234-0001|1234-5678-0001|G100000001/.test(t) && t.includes('/settings/billing 2026-12-24'), t);
+});
 (async () => {
   for (const [name, fn] of queue) { n++; try { await fn(); console.log(`ok ${n} - ${name}`); } catch (e) { failed++; console.log(`not ok ${n} - ${name}\n  ${(e && e.stack) || e}`); } }
   console.log(`\n${n - failed}/${n} passed`);

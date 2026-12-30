@@ -1301,7 +1301,7 @@
       try { const f = await fetch(chrome.runtime.getURL(SUB.FILE), { cache: 'no-store' }); const d = f.ok ? SUB.parse(await f.text()) : null; if (d) keep = d.items; } catch (e) {}
       subItems = SUB.build((await chrome.storage.local.get('subClaimHist')).subClaimHist, sites, keep);
     } catch (e) { subItems = []; }
-    const subNote = subItems.length ? `\n\n구독 청구 틀 ${subItems.length}곳도 ${SUB.FILE} 로 같이 올립니다:\n${subItems.map((x) => `· ${x.label || x.match}: ${[x.use, x.type, x.ptcl].filter(Boolean).join(' / ')}`).join('\n')}\n(빼는 것: 과제번호 · 카드 · 금액 · 결제일 · 승인번호 · 청구서 번호)` : '';
+    const subNote = subItems.length ? `\n\n구독 청구 틀 ${subItems.length}곳도 ${SUB.FILE} 로 같이 올립니다:\n${subItems.map((x) => `· ${x.label || x.match}: ${[x.use, x.type].filter(Boolean).join(' / ')}`).join('\n')}\n(빼는 것: 청구내역 글 · 과제번호 · 카드 · 금액 · 결제일 · 승인번호 · 청구서 번호)` : '';
     if (!confirm(`자주 사용 가맹점 ${sites.length}곳(${sites.map((s) => s.label || s.match).join(', ')})을 저장소의 ${SITES.GIT_FILE} 로 커밋해 GitHub 에 올립니다.\n\n올리는 것: 이름 · 가맹점 글자 · 사이트 주소 · 종류 · 필요 서류 · 찾는 곳 메모 · 기억한 찾는 방법\n빼는 것: 아이디 · 비밀번호 · 로그인해 둔 Chrome · 마지막 결과 · 개선점 · 고친 사람 이름${subNote}\n\n찾는 곳 메모·기억한 찾는 방법${subItems.length ? '·청구내역 글' : ''}에 개인 정보가 없는지 확인하셨나요?`)) return;
     const b = $('btnFetchGit'); b.disabled = true; setStatus('fetchStatus', 'GitHub 에 올리는 중…');
     const post = async (path, text) => {
