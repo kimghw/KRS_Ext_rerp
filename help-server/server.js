@@ -36,6 +36,7 @@ const allowChat = require('../lib/allow-chat-core.js');   // 연구수당 도우
 const minutesCore = require('../lib/minutes-core.js');   // 회의록 회의내용 작성 — 패널 회의록 카드의 내용 칸 [AI], POST /minutes (2026-11-27): 실행은 staffChat.run(…, { core: minutesCore }), 빠른 모델
 const shots = require('./shots');         // Help Chat 에 붙여 넣은 그림 — /ask 의 images 를 help-server/shots/ 에 두고 경로를 요청 글에 (2026-10-27)
 const scanMod = require('./scan');             // 스캔 파일 이름 바꾸기 — 설정 › 스캔 · 근무시간 알람(background.js scanTick)이 부르는 GET /scan · POST /scan/run (2026-12-22)
+const authMod = require('./auth');             // Claude CLI 로그인 상태 — /health 의 auth (2026-12-30)
 const gitsync = require('./gitsync');          // GitHub 새 커밋 확인·받기 — 패널 제목 줄의 업데이트 단추(lib/gitsync.js)가 부르는 GET /git · POST /git/pull (2026-10-23)
 
 const ROOT = path.resolve(__dirname, '..');
@@ -87,6 +88,8 @@ function childEnv() {   // Claude Code 세션 안에서 서버를 띄운 경우 
   for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT']) delete env[k];
   return env;
 }
+
+const auth = authMod.create({ bins: claudeBins, env: childEnv });
 
 /* 작업 트리 지문: git status 의 각 경로 → "상태:내용 해시". 작업 전후를 비교해 이번 요청으로 바뀐 파일만 고른다 (이미 고쳐져 있던 파일은 내용이 달라졌을 때만) */
 function gitSnapshot() {
@@ -420,7 +423,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && u.pathname === '/health') {
       return send(res, 200, { ok: true, name: 'krx-help', pid: process.pid, version: manifestVersion(), repo: ROOT, model: MODEL, cli: cliVersion, busy: running ? running.job.id : '',   // pid: 브릿지 실행기의 [서버 다시 띄우기](native/host.js restart)가 끌 프로세스
         session: !!(state.session && Date.now() - state.session.at < RESUME_MS), git: true, gitShare: true, images: shots.MAX, classify: FAST_MODEL, classifyPtcl: true, staff: STAFF_MODEL, staffFiles: true, allow: STAFF_MODEL, minutes: FAST_MODEL, scan: SCAN_MODEL,
-        fetch: siteFetch.available() ? '' : FETCH_MODEL, fetchNote: siteFetch.available(), fetchBusy: siteFetch.busy(), fetchRelay: true });   // fetchRelay: 확장 중계 찾아오기(디버그 포트 없이 — site-fetch/index.js relay, 2026-12-02)
+        fetch: siteFetch.available() ? '' : FETCH_MODEL, fetchNote: siteFetch.available(), fetchBusy: siteFetch.busy(), fetchRelay: true, auth: auth.get() });   // auth: Claude CLI 로그인 'ok' | 'login' | ''(모름)   // fetchRelay: 확장 중계 찾아오기(디버그 포트 없이 — site-fetch/index.js relay, 2026-12-02)
     }
     if (u.pathname === '/fetch' || u.pathname.startsWith('/fetch/')) return fetchRoute(req, res, u);   // 증빙 찾아오기 (site-fetch/)
     if (req.method === 'GET' && u.pathname === '/git') {   // GitHub 새 커밋 확인 (lib/gitsync.js check): 받아 오기는 10분에 한 번, ?fetch=1 이면 바로 → { ok, branch, upstream, ahead, behind, commits, dirty, overlap, fetchError?, fetchedAt } | { ok:false, error }
@@ -499,7 +502,8 @@ const server = http.createServer(async (req, res) => {
 
 /* 증빙 찾아오기: /fetch, /fetch/* 는 site-fetch 가 처리 (요청 검사 guard 는 위에서 이미 함) */
 function fetchRoute(req, res, u) {
-  return siteFetch.route(req, res, u, { readBody, send, claude: { bins: claudeBins(), model: FETCH_MODEL, fallback: FETCH_MODEL === MODEL ? '' : MODEL, env: childEnv(), kill: killTree } });
+  return siteFetch.route(req, res, u, { readBody, send, claude: { bins: claudeBins(), model: FETCH_MODEL, fallback: FETCH_MODEL === MODEL ? '' : MODEL, env: childEnv(), kill: killTree,
+    onResult: (j) => { if (j.state === 'error') auth.note(j.error || '오류'); else if (j.state === 'done' || j.state === 'empty') auth.note(''); } } });
 }
 
 server.on('error', (e) => { console.error(e && e.code === 'EADDRINUSE' ? `포트 ${PORT} 를 이미 쓰고 있습니다 (Help 서버가 이미 떠 있거나 KRX_HELP_PORT 로 다른 포트 지정)` : e); process.exit(1); });
@@ -511,5 +515,6 @@ server.listen(PORT, '127.0.0.1', () => {
     cliVersion = String(out).trim().split(/\s+/)[0]; console.log(`claude CLI ${cliVersion}`);
   });
   tryVersion(claudeBins());
+  auth.check();
 });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (running) killTree(running.child); scanner.cancel(); siteFetch.cancel(siteFetch.busy(), '서버 종료'); process.exit(0); });

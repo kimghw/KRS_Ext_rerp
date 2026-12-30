@@ -13,15 +13,26 @@ let failed = 0;
 const queue = [];
 const test = (name, fn) => queue.push([name, fn]);
 
-test('B: 서버 상태를 모르면 없고, 알면 늘 하나 — 연결됨은 켜진 색·다시 띄우기, 연결 안 됨은 흐린 색·띄우기 (data-act="help-start")', () => {
+test('B: 서버 상태를 모르면 없고, 정상이면 숨김 — 로그인 모름은 다시 띄우기, 연결 안 됨은 띄우기, 로그인 필요는 붉은색 (data-act="help-start")', () => {
   assert.strictEqual(R.llmSetupBtn({}, {}), '');
   const on = R.llmSetupBtn({ llm: { ok: true, model: 'claude-opus-5-5' } }, {});
-  assert.ok(on.includes('data-act="help-start"') && on.includes('krext-on') && /다시 띄웁니다/.test(on) && (on.match(/<rect /g) || []).length === 2 && !on.endsWith('>B</button>'));   // 2026-12-03: 글자 B → 서버 그림
+  assert.ok(on.includes('data-act="help-start"') && /다시 띄웁니다/.test(on) && on.endsWith('>B</button>'));
+  assert.strictEqual(R.llmSetupBtn({ llm: { ok: true, auth: 'ok' } }, {}), '');
+  assert.ok(R.llmSetupBtn({ llm: { ok: true, auth: 'login' } }, {}).includes('krext-btn-login'));
   const off = R.llmSetupBtn({ llm: { ok: false } }, {});
   assert.ok(off.includes('data-act="help-start"') && !off.includes('krext-on') && /창 없이 띄웁니다/.test(off));
   assert.strictEqual((off.match(/<button/g) || []).length, 1);
   const busy = R.llmSetupBtn({ llm: { ok: true }, helpStart: { busy: true } }, {});
   assert.ok(busy.includes('krext-spin') && busy.includes('disabled'));
+});
+
+test('붉은 B 클릭: 서버를 다시 띄우지 않고 로그인 명령을 안내', async () => {
+  let sent = 0; const keepT = globalThis.setTimeout, keepC = globalThis.chrome;
+  globalThis.chrome = { runtime: { sendMessage: async () => { sent++; } } }; globalThis.setTimeout = () => 0;
+  Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async () => {} } }, configurable: true, writable: true });
+  const st = { llm: { ok: true, auth: 'login' } };
+  try { await R.startHelp(st, () => {}); } finally { globalThis.setTimeout = keepT; globalThis.chrome = keepC; }
+  assert.strictEqual(sent, 0); assert.strictEqual(st.helpStart.install, 'claude auth login');
 });
 
 test('B 클릭: 연결돼 있으면 restart, 아니면 start 를 보냄', async () => {

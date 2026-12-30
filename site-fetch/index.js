@@ -304,7 +304,7 @@ async function route(req, res, u, ctx) {
       const host = String(req.headers.host || '');
       const relay = body.relay === true && !input.site.browser ? `http://${/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host) ? host : '127.0.0.1:8106'}` : '';   // 확장이 중계하겠다고 하면(가맹점이 Chrome 을 고르지 않았을 때) 디버그 포트 대신 확장으로
       const job = start(input, Object.assign({}, ctx.claude, { relay,
-        onDone: (j) => console.log(`[${new Date().toLocaleTimeString()}] 찾아오기 ${j.id} ${j.state} (${Math.round((j.endedAt - j.startedAt) / 1000)}초${j.cost ? ` $${j.cost.toFixed(2)}` : ''}) ${j.label}: ${oneLine(j.summary || j.error, 120)}`),
+        onDone: (j) => { if (ctx.claude.onResult) ctx.claude.onResult(j); console.log(`[${new Date().toLocaleTimeString()}] 찾아오기 ${j.id} ${j.state} (${Math.round((j.endedAt - j.startedAt) / 1000)}초${j.cost ? ` $${j.cost.toFixed(2)}` : ''}) ${j.label}: ${oneLine(j.summary || j.error, 120)}`); },
       }));
       console.log(`[${new Date().toLocaleTimeString()}] 찾아오기 ${job.id} 시작: ${input.site.label} (${input.site.docs.join('·')}) · ${input.tx.shop} ${input.tx.usedDate}${input.site.browser ? ` · 브라우저 ${input.site.browser}` : ''}`);
       return send(res, 200, { ok: true, id: job.id, relay: !!job.relay });

@@ -13,11 +13,12 @@ let n = 0, failed = 0;
 const queue = [];
 const test = (name, fn) => queue.push([name, fn]);
 
-test('서버 상태를 아직 모르면(llm 없음) B 가 없고, 연결돼 있어도 B 가 있다(켜진 색 · 누르면 다시 띄우기 — 2026-11-27)', () => {
+test('서버 상태를 아직 모르면(llm 없음) B 가 없고, 연결됐는데 로그인을 모르면 B(누르면 다시 띄우기), 로그인까지 되면 숨김(2026-12-30)', () => {
   assert.strictEqual(R.llmSetupBtn({ llm: null }, {}), '');
   assert.strictEqual(R.llmSetupBtn({}, {}), '');
   const on = R.llmSetupBtn({ llm: { ok: true, url: 'http://127.0.0.1:8106' } }, {});
-  assert.ok(on.includes('krext-btn-ai krext-on') && on.includes('data-act="help-start"') && /다시 띄웁니다/.test(on));
+  assert.strictEqual(R.llmSetupBtn({ llm: { ok: true, auth: 'ok' } }, {}), '');
+  assert.ok( on.includes('data-act="help-start"') && /다시 띄웁니다/.test(on));
 });
 
 test('서버가 연결돼 있지 않으면 B 하나만 — 누르면 서버 띄우기(data-act="help-start"), 새 PC 는 설정 프롬프트·setup.cmd 길을 풍선 말에', () => {
@@ -27,18 +28,17 @@ test('서버가 연결돼 있지 않으면 B 하나만 — 누르면 서버 띄�
   assert.ok(!h.includes('krext-btn-txt'), '글자 단추가 남아 있음');
   assert.strictEqual((h.match(/<button/g) || []).length, 1, '단추는 B 하나');
   assert.ok(/class="krext-btn krext-btn-ai"/.test(h), 'B class');
-  assert.ok(h.endsWith('</svg></button>') && (h.match(/<rect /g) || []).length === 2 && !h.endsWith('>B</button>'), '글자 B 대신 서버 그림 (2026-12-03)');
+  assert.ok(h.endsWith('>B</button>'), '글자 B (2026-12-30)');
   assert.ok(h.includes('창 없이 띄웁니다') && h.includes('설정 프롬프트'), '풍선 말에 띄우기·새 PC 안내');
   assert.ok(h.includes('setup.cmd'), '풍선 말에 setup.cmd 길');
   assert.ok(!h.includes('krext-btn-ai krext-on'), '서버도 API 도 없으면 흐림');
 });
 
-test('Claude API 키로 되는 중이면 B 가 켜진 색(연결 방식 off 면 흐림)', () => {
+test('Claude API 키로 되는 중이면 풍선 말에 적음(연결 방식 off 면 안 적음)', () => {
   const h = R.llmSetupBtn({ llm: { ok: false }, llmApi: { ok: true } }, { apiUse: 'auto' });
-  assert.ok(h.includes('krext-btn-ai krext-on'), 'B 가 켜진 색이 아님');
   assert.ok(h.includes('Claude API 키로는 되는 중'), '풍선 말');
   const off = R.llmSetupBtn({ llm: { ok: false }, llmApi: { ok: true } }, { apiUse: 'off' });
-  assert.ok(!off.includes('krext-btn-ai krext-on'), '연결 방식 off 면 API 키가 있어도 B 는 흐림');
+  assert.ok(!off.includes('Claude API 키로는 되는 중'));
 });
 
 test('복사할 글은 lib/help-setup.js 의 설정 프롬프트 — 백그라운드가 두드린 주소 · 연결 상태 · 보낸 곳이 들어간다', () => {

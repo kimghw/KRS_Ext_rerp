@@ -45,8 +45,21 @@ test('실제 설정 끔·자동 갱신 끔·서버 연결 실패를 표시', () 
   assert(out.includes('구독 자동 청구 꺼짐'));
   assert(out.includes('증빙 찾아오기 꺼짐 — 자동 청구도 실행되지 않습니다'));
   assert(out.includes('자동 갱신 꺼짐'));
-  assert(L.html(state({ llm: { ok: false } })).includes('증빙 서버 연결 확인 필요'));
+  assert(L.html(state({ llm: { ok: false } })).includes('Help 서버 꺼짐'));
+  assert(L.html(state({ llm: { ok: true, fetch: 'm', auth: 'login' } })).includes('Claude 로그인 필요'));
   assert(L.html(state({ subAutoSettings: undefined })).includes('자동 청구 설정 확인 중'));
+});
+test('다시 시도 단추: 찾아오기 단계·연결 대기만, 신청 단계에서 멈춘 것·이미 작성한 것은 없음', () => {
+  const has = (r, prep) => L.html(state({ subAuto: { 'A1|5678': Object.assign({ site: 'azure', prjNo: 'P1', ts: 1 }, r) }, prep: prep || {} })).includes('prep-sub-retry');
+  assert(has({ state: 'failed', stage: 'fetch' })); assert(has({ state: 'wait', wait: 'login' })); assert(has({ state: 'failed', retry: true, stage: '' }));
+  assert(!has({ state: 'failed', retry: false })); assert(!has({ state: 'failed', stage: '' })); assert(!has({ state: 'skip' }));
+  assert(!has({ state: 'wait' }, { 'A1|5678': { run: { state: 'saved' } } }));
+});
+test('제목 줄 B: 정상이면 숨김 · 로그인 필요면 붉은색 · 서버 꺼짐·모름은 흐린 B', () => {
+  const b = (llm) => KRX_RENDER.llmSetupBtn({ llm }, {});
+  assert.strictEqual(b({ ok: true, auth: 'ok' }), '');
+  assert(b({ ok: true, auth: 'login' }).includes('krext-btn-login') && b({ ok: true, auth: 'login' }).endsWith('>B</button>'));
+  for (const l of [{ ok: false }, { ok: true }]) assert(b(l).endsWith('>B</button>') && !b(l).includes('krext-btn-login'));
 });
 test('수동 신청 뒤 남은 skip·다른 카드 실패를 구독 기준 상태와 섞지 않음', () => {
   const out = L.html(state({ subAuto: {

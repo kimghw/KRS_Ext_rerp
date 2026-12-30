@@ -78,6 +78,7 @@ async function refresh(force, opts) {
   let full = !!(opts && opts.full);
   if (inflight) return (full && !inflightFull) ? inflight.then(() => refresh(true, opts), () => refresh(true, opts)) : inflight;
   inflightFull = full;
+  const manual = full;   // ↻ 를 직접 누른 조회 — 아래에서 full 은 꺼지므로 따로 (구독 자동 청구의 멈춘 건 다시 시작)
   inflight = (async () => {
     for (;;) {
       const gen = settingsGen;
@@ -129,7 +130,7 @@ async function refresh(force, opts) {
         try { await syncSlipStatus(settings); } catch (e) {}
         try { await dropGoneSlips(settings, prepKeysOf(data)); } catch (e) {}
         try { await KRX_PREP_STORE.cleanup(prepKeysOf(data)); } catch (e) {}
-        KRX_SUB_AUTO.scan(data).catch(() => {});   // 구독 자동 청구 (lib/sub-auto.js): 지난번과 같은 구독 거래면 찾아오기 → 작성+신청 — 몇 분 걸리므로 기다리지 않음
+        KRX_SUB_AUTO.scan(data, { manual }).catch(() => {});   // 구독 자동 청구 (lib/sub-auto.js): 지난번과 같은 구독 거래면 찾아오기 → 작성+신청 — 몇 분 걸리므로 기다리지 않음
       }
       return data;
     }
@@ -649,7 +650,7 @@ chrome.action.onClicked.addListener((tab) => {
   try { if (chrome.sidePanel && chrome.sidePanel.open && tab && tab.windowId != null) chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {}); } catch (e) {}   // await 없이 먼저 — 제스처가 살아 있을 때
   applySidePanel();
 });
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) { refresh(true).catch(() => {}); shareSync('alarm').catch(() => {}); collectPoll().catch(() => {}); } else if (a.name === GIT_RELOAD_ALARM) gitReloadIfPending().catch(() => {}); else if (a.name === SCAN_ALARM) scanTick('alarm').catch(() => {}); });   // gitReload: 받기 뒤 청구서 작성이 끝나기를 기다리는 확장 다시 불러오기   // 자동 갱신 때 공유 (Plus) 도 (켜져 있을 때만 실제 동작)
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) { refresh(true).catch(() => {}); shareSync('alarm').catch(() => {}); collectPoll().catch(() => {}); } else if (a.name === GIT_RELOAD_ALARM) gitReloadIfPending().catch(() => {}); else if (a.name === SCAN_ALARM) scanTick('alarm').catch(() => {}); else if (a.name === LLM_ALARM) llmWatch().catch(() => {}); });   // gitReload: 받기 뒤 청구서 작성이 끝나기를 기다리는 확장 다시 불러오기   // 자동 갱신 때 공유 (Plus) 도 (켜져 있을 때만 실제 동작)
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[KRX_SITES.KEY] && Date.now() - sitesSelfAt > 3000) {   // 자주 사용 가맹점을 고침(설정 페이지·패널 등록·찾아오기가 남긴 찾는 방법) → 공유 (Plus) 가맹점 파일도 4초 뒤 (마지막 결과만 바뀐 것·동기화가 받은 것은 빼고)
@@ -1695,7 +1696,21 @@ async function collectRemove(msg) {
 
 /* 확장 페이지(사이드 패널·팝업·설정)에서 온 메시지인가 — eClass 패널(콘텐츠 스크립트)은 eClass 페이지 DOM 안이라 비밀번호를 받지 않는다 */
 const fromExtPage = (sender) => !!sender && sender.id === chrome.runtime.id && String(sender.url || '').startsWith(chrome.runtime.getURL(''));
-KRX_SUB_AUTO.init({ prepRun, shared: subShared, fetchCards: async (prjNo) => KRX_API.fetchCards(prjNo, await KRX_SETTINGS.load()) });   // fetchCards: 신청 직전 승인번호 확인 — 그 과제의 미청구 목록을 다시 읽음 (2026-11-27)   // 구독 자동 청구: 신청됨이 된 구독 거래를 "지난 청구" 로 기록 + 작성·신청은 패널 버튼과 같은 prepRun
+/* LLM 연결 지켜보기 (2026-12-30 사용자 "LLM 활성화 여부 표시 해주고, 모니터링 하고 이게 연결되면 실행되게"): 1분마다 Help 서버 /health(서버 + Claude 로그인)를 물어 llmStatus 를 갱신하고(제목 줄 표시),
+ * 연결을 기다리는 구독 자동 청구(subAuto state 'wait')가 있는데 막힌 것이 풀렸으면 바로 조회한다 → scan 이 다시 시작. 계속 풀려 있는데도 남아 있으면 10분에 한 번만 */
+const LLM_ALARM = 'llmWatch', LLM_KICK_MS = 10 * 60000;
+async function llmWatch() {
+  const h = (await KRX_SETTINGS.load()).help || {};
+  const st = await KRX_LLM.probe(h.url, true);
+  const ready = !KRX_SUB_AUTO.blocked(st, 'login');
+  const prev = (await chrome.storage.local.get('llmWatch')).llmWatch || {};
+  const now = Date.now();
+  const kick = h.subAuto !== false && h.fetch !== false && await KRX_SUB_AUTO.waiting(st) && ((ready && !prev.ready) || now - (prev.kick || 0) >= LLM_KICK_MS);
+  if (kick || ready !== !!prev.ready) await chrome.storage.local.set({ llmWatch: { ready, kick: kick ? now : prev.kick || 0 } });
+  if (kick) await refresh(true);
+}
+chrome.alarms.get(LLM_ALARM).then((a) => { if (!a) chrome.alarms.create(LLM_ALARM, { periodInMinutes: 1 }); }).catch(() => {});
+KRX_SUB_AUTO.init({ llm: async () => KRX_LLM.probe(((await KRX_SETTINGS.load()).help || {}).url, true), prepRun, shared: subShared, fetchCards: async (prjNo) => KRX_API.fetchCards(prjNo, await KRX_SETTINGS.load()) });   // fetchCards: 신청 직전 승인번호 확인 — 그 과제의 미청구 목록을 다시 읽음 (2026-11-27)   // 구독 자동 청구: 신청됨이 된 구독 거래를 "지난 청구" 로 기록 + 작성·신청은 패널 버튼과 같은 prepRun
 KRX_PREP_FETCH.resume().catch(() => {});   // 워커가 다시 떴을 때 진행 중이던 찾아오기를 이어서 지켜봄
 try { KRX_SP.sweepWorkers({ chrome }).catch(() => {}); } catch (e) {}   // 지난 워커가 공유 (Plus) 쓰기 도중 끝나 남긴 SharePoint 작업 창(최소화된 XML 페이지)을 거둔다 — writer 가 살아 있을 수 없는 자리(워커 시작)라 안전
 
@@ -2021,6 +2036,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'prepRunResult': return await prepRunResult(msg, sender);           // ERP 청구서(rnd-claim.js)의 결과 보고
       case 'prepFocusTab': return await prepFocusTab(String(msg.key || ''));   // 패널 "탭 보기"
       // 증빙 찾아오기 (lib/prep-fetch.js → Help 서버 /fetch → site-fetch/): 자주 사용 가맹점 사이트에서 거래명세서 등을 받아 첨부 파일로
+      case 'subAutoRetry': { const r = await KRX_SUB_AUTO.retry(String(msg.key || '')); if (r.ok) refresh(true).catch(() => {}); return r; }   // 자동 청구 목록 [다시 시도]
       case 'prepFetch': return await KRX_PREP_FETCH.start(String(msg.key || ''), msg.meta || {});
       case 'prepFetchCancel': return await KRX_PREP_FETCH.cancel(String(msg.key || ''));
       case 'fetchSiteSave': try { return { ok: true, site: await KRX_PREP_FETCH.saveSite(msg.site || {}, msg.cred || null, fromExtPage(sender)) }; } catch (e) { return { ok: false, error: String(e.message || e) }; }   // 비밀번호는 확장 페이지에서 온 것만

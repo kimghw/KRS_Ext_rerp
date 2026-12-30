@@ -58,6 +58,12 @@ test('retime: 사용일의 달 차이만큼 · 인보이스 청구 기간이 있
   assert.strictEqual(A.retime('사용료(2026년 9월 사용분) - 개발', { fromDate: '20261009', toDate: '20261109' }), '사용료(2026년 10월 사용분) - 개발');
   assert.strictEqual(A.retime('사용료(2026년 12월 사용분)', { fromDate: '20270109', toDate: '20270209' }), '사용료(2027년 1월 사용분)');
   assert.strictEqual(A.retime('사용료(2026년 11월 사용분)', { target: { y: 2026, m: 10 } }), '사용료(2026년 10월 사용분)');
+  const R = (x, a, b) => A.retime(x, { fromDate: a, toDate: b });
+  assert.strictEqual(R('구독료(2026년 11월 24일~12월 24일) - 설계', '20261124', '20261224'), '구독료(2026년 12월 24일~2027년 1월 24일) - 설계', '기간의 끝 달도 · 해 넘김');
+  assert.strictEqual(R('구독료(2026년 12월 24일~2027년 1월 24일)', '20261224', '20270124'), '구독료(2027년 1월 24일~2027년 2월 24일)');
+  assert.strictEqual(R('구독료(2026년 12월 24일 ~ 1월 24일)', '20261224', '20270124'), '구독료(2027년 1월 24일 ~ 2월 24일)');
+  assert.strictEqual(R('구독료(2026년 9월 5일~10월 5일)', '20260905', '20261005'), '구독료(2026년 10월 5일~11월 5일)');
+  assert.strictEqual(R('사용료(2026년 12월 9일) - 선급', '20261209', '20270109'), '사용료(2027년 1월 9일) - 선급');
   assert.strictEqual(A.retime('ChatGPT 구독료 9월 사용분', { fromDate: '20261009', toDate: '20261109' }), 'ChatGPT 구독료 10월 사용분');
   assert.strictEqual(A.retime('Claude 구독료', { fromDate: '20261009', toDate: '20261109' }), 'Claude 구독료', '기간 글이 없으면 그대로');
   assert.strictEqual(A.retime('10cm 시스템 3월 구독', { fromDate: '20261009', toDate: '20261009' }), '10cm 시스템 3월 구독', '같은 달이면 그대로');
@@ -365,6 +371,111 @@ test('migrate: 청구서 번호가 빈 줄은 그 청구의 찾아오기 결과(
   store.prepFetch = { '00900002|5678': { state: 'done', matched: '2026-11-24 · ₩299,000 · 청구서 #ABCD1234-0019 / 영수증 #1234-5678-0001' } };
   await A.migrate();
   assert.strictEqual(store.subClaimHist['s-gpt|P|5678|00900002'].ref, 'ABCD1234-0019');
+});
+
+const K = '00900001|5678';
+const LOGIN_ERR = 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again';
+test('대기: 로그인 만료·서버 꺼짐이면 시작하지 않고 기다렸다가 풀리면 신청까지', async () => {
+  reset(); store.subClaimHist = { [HK]: HISTV };
+  let llm = { ok: true, fetch: 'm', auth: 'login' }; const runs = [];
+  A.init({ llm: async () => llm, fetchCards: async () => [tx()], prepRun: async (key, m) => { runs.push(m); store.claimPrep[key].run = { state: 'applied', reqNo: 'R' }; return { ok: true }; } });
+  await A.scan(dataOf([tx()]));
+  assert.strictEqual(store.subAuto[K].state, 'wait'); assert.strictEqual(store.subAuto[K].wait, 'login');
+  assert(!calls.includes('fetch')); assert.strictEqual(await A.waiting(llm), false);
+  llm = { ok: false }; await A.scan(dataOf([tx()]));
+  assert.strictEqual(store.subAuto[K].wait, 'offline');
+  llm = { ok: true, fetch: 'm', auth: 'ok' }; assert.strictEqual(await A.waiting(llm), true);
+  await A.scan(dataOf([tx()]));
+  assert.strictEqual(store.subAuto[K].state, 'done'); assert.deepStrictEqual(runs, ['add,apply']);
+});
+
+test('대기: 찾다가 난 인증 오류는 3번까지만, 로그인 모름이면 다시 하지 않음 · [다시 시도]로 처음부터', async () => {
+  reset(); store.subClaimHist = { [HK]: HISTV }; fetchResult = { state: 'error', msg: LOGIN_ERR };
+  let auth = 'ok';
+  A.init({ llm: async () => ({ ok: true, auth }), fetchCards: async () => [tx()], prepRun: async () => assert.fail('신청하면 안 됨') });
+  const count = () => calls.filter((x) => x === 'fetch').length;
+  await A.scan(dataOf([tx()]));
+  assert.strictEqual(store.subAuto[K].state, 'wait');
+  auth = ''; await A.scan(dataOf([tx()])); assert.strictEqual(count(), 1);
+  auth = 'ok'; await A.scan(dataOf([tx()])); await A.scan(dataOf([tx()])); await A.scan(dataOf([tx()]));
+  assert.strictEqual(count(), 3); assert.strictEqual(store.subAuto[K].state, 'failed');
+  assert.strictEqual((await A.retry(K)).ok, true); await A.scan(dataOf([tx()])); assert.strictEqual(count(), 4);
+});
+
+test('다시 시도: 서류 없음은 자동으로 다시 안 함 · 신청 단계에서 멈춘 것은 거절 · 옛 기록은 찾아오기 단계만', async () => {
+  reset(); store.subClaimHist = { [HK]: HISTV }; fetchResult = { state: 'empty', missing: [{ kind: '거래명세서', reason: '로그인 실패' }] };
+  A.init({ llm: async () => ({ ok: true, auth: 'ok' }), fetchCards: async () => [tx()], prepRun: async () => ({ ok: false, error: 'x' }) });
+  await A.scan(dataOf([tx()])); await A.scan(dataOf([tx()]));
+  assert.strictEqual(store.subAuto[K].state, 'failed'); assert.strictEqual(calls.filter((x) => x === 'fetch').length, 1);
+  fetchResult = { state: 'done', files: ['거래명세서'] };
+  await A.retry(K); await A.scan(dataOf([tx()]));
+  assert.strictEqual(store.subAuto[K].state, 'failed'); assert.strictEqual((await A.retry(K)).ok, false);
+  assert.strictEqual(A.canRetry({ state: 'failed', stage: 'fetch' }), true); assert.strictEqual(A.canRetry({ state: 'failed', stage: '' }), false);
+});
+
+test('새로고침(manual): 로그인으로 멈춘 옛 기록을 다시 시작하고 반만 옮긴 기간도 바로잡음 — 자동 갱신·서류 없음·사용자가 쓴 글은 그대로', async () => {
+  const setup = (msg, ptcl) => {
+    reset(); store.subClaimHist = { [HK]: Object.assign({}, HISTV, { ptcl: '구독료(2026년 10월 9일~11월 9일)' }) };
+    store.subAuto = { [K]: { state: 'failed', stage: 'fetch', msg } }; fetchResult = { state: 'done', files: ['거래명세서'] };
+    store.claimPrep = { [K]: { key: K, files: [], type: '연구실 운영비', typeBy: 'user', ptcl, ptclBy: 'user' } };
+  };
+  A.init({ llm: async () => ({ ok: true, auth: 'ok' }), fetchCards: async () => [tx()], prepRun: async (key) => { store.claimPrep[key].run = { state: 'applied' }; return { ok: true }; } });
+  const old = `증빙을 찾지 못해 멈춤(거래명세서): ${LOGIN_ERR}`;
+  setup(old, '구독료(2026년 11월 9일~11월 9일)');
+  await A.scan(dataOf([tx()])); assert.strictEqual(store.subAuto[K].state, 'failed', '자동 갱신으로는 안 함');
+  await A.scan(dataOf([tx()]), { manual: true });
+  assert.strictEqual(store.subAuto[K].state, 'done'); assert.strictEqual(store.claimPrep[K].ptcl, '구독료(2026년 11월 9일~12월 9일)');
+  setup(old, '내가 쓴 글'); await A.scan(dataOf([tx()]), { manual: true });
+  assert.strictEqual(store.claimPrep[K].ptcl, '내가 쓴 글');
+  setup('증빙을 찾지 못해 멈춤(거래명세서): 거래명세서 찾지 못함', 'x'); await A.scan(dataOf([tx()]), { manual: true });
+  assert.strictEqual(store.subAuto[K].state, 'failed');
+});
+
+test('checkDoc: 청구서 번호를 지난 청구 기록과 대조 — 다음 번호만 통과', () => {
+  const line = { ref: 'ABCD1234-0020', appr: 'A', prev: { ref: 'ABCD1234-0019', appr: 'B' } };
+  const ck = (ref, o) => A.checkDoc(Object.assign({ state: 'done', ref }, o), {}, 'k', {}, line, { l1: line, l2: { ref: 'G100000004', appr: 'C' } }).ok;
+  assert.strictEqual(ck('ABCD1234-0021'), true); assert.strictEqual(ck('ABCD1234-0023'), true, '건너뛴 번호는 통과');
+  assert.strictEqual(ck('ABCD1234-0020'), false, '지난번 것'); assert.strictEqual(ck('ABCD1234-0019'), false, '더 옛것');
+  assert.strictEqual(ck('EFAB5678-0031'), false, '다른 계정'); assert.strictEqual(ck(''), false, '번호를 못 읽음');
+  assert.strictEqual(A.checkDoc(undefined, {}, 'k', {}, line, {}).ok, true, '직접 붙인 서류');
+  assert.strictEqual(A.checkDoc({ state: 'done', ref: 'G100000004' }, {}, 'k', {}, { ref: 'G1' }, { l2: { ref: 'G100000004' } }).ok, false, '다른 줄에서 쓴 번호');
+  assert.strictEqual(A.checkDoc({ state: 'done' }, {}, 'k', {}, { ref: '' }, {}).ok, true, '번호가 없던 구독');
+});
+
+test('remember: 같은 날 같은 금액 두 계정 — 청구서 번호 앞부분이 같은 구독 줄에 기록, 새 계정이면 새 줄', async () => {
+  reset();
+  const base = { site: 's-az', label: 'Microsoft Azure', prjNo: 'P', card4: '5678', day: 5, amount: 1000, usedDate: '20261105', type: 'T', ptcl: 'x' };
+  store.subClaimHist = { 's-az|P|5678|A1': Object.assign({ appr: 'A1', ref: 'AAAA1111-0004' }, base), 's-az|P|5678|B1': Object.assign({ appr: 'B1', ref: 'BBBB2222-0007' }, base) };
+  store.prepFetch = { 'X|5678': { state: 'done', ref: 'BBBB2222-0008' }, 'Y|5678': { state: 'done', ref: 'AAAA1111-0005' }, 'Z|5678': { state: 'done', ref: 'CCCC3333-0001' } };
+  const claim = (appr) => A.remember({ key: `${appr}|5678`, appr, card4: '5678', prjNo: 'P', shop: 'microsoft', amount: 1000, usedDate: '20261205', type: 'T', ptcl: 'x', run: { state: 'applied' } });
+  const H = () => store.subClaimHist;
+  await claim('X');
+  assert.strictEqual(H()['s-az|P|5678|B1'].ref, 'BBBB2222-0008'); assert.strictEqual(H()['s-az|P|5678|A1'].ref, 'AAAA1111-0004', '하나만 끝나도 다른 계정 줄은 그대로');
+  await claim('Z'); assert.strictEqual(H()['s-az|P|5678|Z'].ref, 'CCCC3333-0001'); assert.strictEqual(H()['s-az|P|5678|A1'].ref, 'AAAA1111-0004');
+  await claim('Y'); assert.strictEqual(H()['s-az|P|5678|A1'].ref, 'AAAA1111-0005');
+  assert.strictEqual(Object.keys(H()).length, 3);
+});
+
+test('Claude(Anthropic): 같은 날 같은 금액 두 계정 — 계정마다 다음 번호의 청구서로 둘 다 신청 · 지난달 청구서를 가져오면 멈춤 · 다른 사람 카드는 안 함', async () => {
+  const SITE = { id: 's-cl', label: 'Claude', match: 'anthropic, claude.ai', url: 'https://claude.ai/settings/billing', kind: 'subscription', docs: [] };
+  const line = (appr, ref) => ({ site: 's-cl', label: 'Claude', prjNo: '2026-9001-01', card4: '5678', day: 13, appr, ref, amount: 299000, usedDate: '20261113', type: '연구실 운영비', use: '', ptcl: 'Claude Max 구독료(2026년 11월 13일~12월 13일)' });
+  const card = (apprNo, o) => tx(Object.assign({ apprNo, shop: 'ＡＮＴＨＲＯＰＩＣ＊　ＣＬＡＵＤＥ　ＳＵ', amount: 299338, usedDate: '20261213' }, o));
+  const keep = globalThis.KRX_PREP_FETCH.start, runs = [];
+  const go = async (cards, next) => {
+    reset(); store.fetchSites = [SITE]; runs.length = 0;
+    store.subClaimHist = { 's-cl|2026-9001-01|5678|A1': line('A1', 'EFAB5678-0034'), 's-cl|2026-9001-01|5678|B1': line('B1', 'CDEF9012-0002') };
+    globalThis.KRX_PREP_FETCH.start = async (key, m) => { store.prepFetch = Object.assign({}, store.prepFetch, { [key]: { state: 'done', ref: next(m.prevRef) } }); store.claimPrep[key].files.push({ id: 'i', kind: '거래명세서' }, { id: 'r', kind: '거래명세서' }); return { ok: true }; };
+    A.init({ fetchCards: async () => cards, prepRun: async (key) => { runs.push(key); store.claimPrep[key].run = { state: 'applied' }; await A.remember(store.claimPrep[key]); return { ok: true }; } });
+    await A.scan(dataOf(cards));
+  };
+  try {
+    await go([card('A2'), card('B2')], (p) => ({ 'EFAB5678-0034': 'EFAB5678-0036', 'CDEF9012-0002': 'CDEF9012-0003' })[p]);
+    assert.strictEqual(runs.length, 2, JSON.stringify(store.subAuto));
+    assert.strictEqual(store.subClaimHist['s-cl|2026-9001-01|5678|A1'].ref, 'EFAB5678-0036'); assert.strictEqual(store.subClaimHist['s-cl|2026-9001-01|5678|B1'].ref, 'CDEF9012-0003');
+    assert.strictEqual(store.claimPrep[runs[0]].ptcl, 'Claude Max 구독료(2026년 12월 13일~2027년 1월 13일)');
+    await go([card('A2')], (p) => p); assert.strictEqual(runs.length, 0); assert(/지난번에 청구한 것/.test(Object.values(store.subAuto)[0].msg));
+    await go([card('A2', { user: '다른사람' })], (p) => p); assert.strictEqual(runs.length, 0); assert.strictEqual(Object.values(store.subAuto)[0].state, 'skip');
+  } finally { globalThis.KRX_PREP_FETCH.start = keep; }
 });
 
 (async () => {
