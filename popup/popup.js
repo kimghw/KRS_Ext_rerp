@@ -27,6 +27,7 @@
   if (state.tab && self.KRX_STAFF_CHAT) KRX_STAFF_CHAT.init({ api: staffApi, allow: allowApi, state, draw });   // 참여연구원 변경 탭의 변경 도우미 · 연구수당 계산 탭의 연구수당 도우미 채팅(popup/staff-chat.js, 0.8.8 · 2026-10-21) — 제목 줄 [에이전트] 단추(st-agent)로 열고 닫음, LLM(Help 서버)이 연결돼 있을 때만 입력
   const prepApi = KRX_PREP.bind(host, state, draw);   // 카드미청구 거래 행 밑 둘째 줄의 청구 준비(청구종류 select, 청구내역 입력란, 파일 지우기, 청구서 작성) 처리 — 팝업 창에는 파일을 끌어다 놓을 수 없고(창이 닫힘) 사이드 패널에서는 됨
   if (self.KRX_GIT) KRX_GIT.bind(state, draw);   // 제목 줄 업데이트 단추(GitHub 새 커밋 — lib/gitsync.js): storage.local.gitStatus → state.git (2026-10-23)
+  if (self.KRX_APPR_INBOX) KRX_APPR_INBOX.bind(host, state, draw);   // 미승인내역 결재 칸을 눌러 펼친 받은 결재요청 목록의 [결재] — 개인결재함으로 가지 않고 바로 결재 (lib/appr-inbox.js → background.js inboxApprove, 2026-12-30)
 
   /* 브라우저 탭으로 열렸을 때(mode.js KRX_TAB — 주소 #tab&page=staff&only=staff&prj=과제번호&year=연차, lib/staff-ui.js openTab → background.js openExtTab):
    * 사업비 관리 화면을 그 과제·연차로 열고(staffApi.focus), only=staff 면 참여인력 부분만(state.staffOnly → render.js · lib/staff-ui.js section only, html.krext-only 가 Help Chat 줄·툴바를 숨김).

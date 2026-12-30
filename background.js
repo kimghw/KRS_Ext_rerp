@@ -1,5 +1,5 @@
 /* 서비스워커: 데이터 수집/캐시, 배지, 캡처 로그 저장, 주기 갱신 */
-importScripts('lib/format.js', 'lib/settings.js', 'lib/rnd-api.js', 'lib/hr-api.js', 'lib/llm.js', 'lib/gitsync.js', 'lib/mcp-client.js', 'lib/teams-mcp.js', 'lib/prep-store.js', 'lib/classify-core.js', 'lib/minutes-core.js', 'lib/claude-api.js', 'lib/prep-ai.js', 'lib/fetch-sites.js', 'lib/fetch-relay.js', 'lib/prep-fetch.js', 'lib/sub-auto.js', 'lib/sub-share.js', 'lib/rcms.js', 'lib/appr-line.js',   // llm: Help 서버(LLM) 연결 상태 → storage.local.llmStatus · classify-core·claude-api: 자동 분류를 Claude API 로 직접 (0.8.6) · prep-fetch: 청구 준비의 증빙 찾아오기 (Help 서버 → site-fetch/)
+importScripts('lib/format.js', 'lib/settings.js', 'lib/rnd-api.js', 'lib/hr-api.js', 'lib/llm.js', 'lib/gitsync.js', 'lib/mcp-client.js', 'lib/teams-mcp.js', 'lib/prep-store.js', 'lib/classify-core.js', 'lib/minutes-core.js', 'lib/claude-api.js', 'lib/prep-ai.js', 'lib/fetch-sites.js', 'lib/fetch-relay.js', 'lib/prep-fetch.js', 'lib/sub-auto.js', 'lib/sub-share.js', 'lib/rcms.js', 'lib/appr-line.js', 'lib/appr-inbox.js',   // llm: Help 서버(LLM) 연결 상태 → storage.local.llmStatus · classify-core·claude-api: 자동 분류를 Claude API 로 직접 (0.8.6) · prep-fetch: 청구 준비의 증빙 찾아오기 (Help 서버 → site-fetch/)
   'lib/mail-drop.js',   // 첨부 끌어 놓기: Gmail·Outlook 메일 첨부 · Teams 파일·그림 · OneDrive 파일을 청구 준비 줄에 놓으면 원본을 받아 첨부로 (2026-10-28)
   'lib/plan.js', 'lib/plan-sync.js',   // 공유 (Plus) 의 예상 비용 몫: plan.js 는 저장소 키·월간 구독 계산용, plan-sync.js 는 병합 규칙(merge)
   'lib/research.js', 'lib/research-sync.js',   // 연구개발계획서(연구내용) 참조 · 공유 (Plus) 의 연구내용 병합 규칙(merge)
@@ -1941,6 +1941,24 @@ async function apprLineMake(msg) {
   try { return await run; } finally { if (apprMakeP === run) apprMakeP = null; }
 }
 
+/* 패널에서 받은 결재요청 한 건을 바로 결재 (2026-12-30 사용자 "페이지 넘어가지 않고 바로 결재할 수 있도록") — 개인결재함 화면의 일괄결재와 같은 점검·같은 서비스(lib/appr-inbox.js approve → rappr_0000_01_c001).
+ * 패널(확장 페이지 · eClass 홈의 패널)에서 온 요청만 받고, 같은 건을 두 번 보내지 않는다. 결재 요청을 보냈거나 그 건이 결재대기함에서 사라졌으면 패널·배지를 바로 다시 조회한다 */
+const inboxBusy = new Set();
+async function inboxApprove(msg, sender) {
+  if (!(fromExtPage(sender) || /^https:\/\/eclass\.krs\.co\.kr\//.test(String((sender && sender.url) || '')))) return { ok: false, error: '패널에서만 결재할 수 있습니다' };
+  const seq = String((msg && msg.apprSeqNo) || '').trim();
+  if (inboxBusy.has(seq)) return { ok: false, error: '이 건은 이미 결재 중입니다' };
+  inboxBusy.add(seq);
+  try {
+    const r = await KRX_APPR_INBOX.approve(seq, { call: KRX_API.call, page: KRX_API.page, listInput: KRX_API.inboxInput });
+    if (r.ok || r.sent || r.gone) {
+      const run = () => { refresh(true).catch(() => {}); };
+      if (inflight) inflight.then(run, run); else run();   // 결재 전에 시작한 조회는 낡았으므로 끝난 뒤 한 번 더 (refreshAfterWrite 와 같음)
+    }
+    return r;
+  } finally { inboxBusy.delete(seq); }
+}
+
 /* 설정 › 과제 선택의 앞·뒤 결재자 찾기 — 결재선 편집 팝업의 사용자 검색 rappr_0005_01_r0002 {USER_NM} → [{ id, name, dept, deptCd, pos, posCd }] */
 async function apprUserSearch(name) {
   const q = String(name || '').replace(/\s/g, '');
@@ -1956,6 +1974,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     switch (msg && msg.type) {
       case 'apprLines': return await apprLineList();   // 설정 › 과제 선택의 위임전결(결재선) 칸: 내 R&D ERP 저장 결재선 목록 (2026-12-02)
       case 'apprUserSearch': return await apprUserSearch(msg.name);   // 설정 › 과제 선택의 앞·뒤 결재자 찾기 (2026-12-02)
+      case 'inboxApprove': return await inboxApprove(msg, sender);   // 패널 미승인내역 › 결재 목록의 [결재] — 받은 결재요청 한 건을 바로 결재 (lib/appr-inbox.js, 2026-12-30)
       case 'apprLineMake': return await apprLineMake(msg);   // 약칭 결재선 자동 생성: 설정 [약칭 결재선 만들기](dry 로 먼저 보이고) · 결의서 신청에서 약칭 결재선이 없을 때(content/rnd-claim.js) (2026-12-02)
       case 'getData': return await refresh(!!msg.force, { full: !!msg.full, eclassHome: !!(msg.eclassHome && sender && sender.tab && /^https:\/\/eclass\.krs\.co\.kr\//.test(sender.url || '')) });   // full: 참여인력 캐시도 건너뜀 (↻) · eclassHome: eClass 홈 화면(로그인된 뒤에만 열림)에서 온 조회 — "eClass 로그인 필요" 캐시면 바로 SSO 재시도
       case 'planSync': return await shareSync(String(msg.reason || 'manual'), { prjNo: msg.prjNo ? String(msg.prjNo) : '' });   // 공유 (Plus): 과제별 공유 파일과 맞춤 (구름/저장 아이콘 manual+prjNo · 패널 열 때 load · 설정/팝업 지금 동기화 manual). 이름은 옛 planSync 그대로 — 패널·설정이 보냄

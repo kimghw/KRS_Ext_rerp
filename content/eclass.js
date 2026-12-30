@@ -161,6 +161,7 @@
   KRX_PART.bind(host, state, draw);   // 과제 참여율 표의 참여 계획 입력(＋/수정/삭제, 기간 달력) 처리
   KRX_PREP.bind(host, state, draw);   // 카드미청구 거래 행 밑 둘째 줄의 청구 준비(청구종류 select, 청구내역 입력란, 파일 드래그 앤 드롭·지우기, 청구서 작성) 처리
   if (self.KRX_GIT) KRX_GIT.bind(state, draw);   // 제목 줄 업데이트 단추(GitHub 새 커밋 — lib/gitsync.js): storage.local.gitStatus → state.git (2026-10-23)
+  if (self.KRX_APPR_INBOX) KRX_APPR_INBOX.bind(host, state, draw);   // 미승인내역 결재 칸을 눌러 펼친 받은 결재요청 목록의 [결재] — 바로 결재 (lib/appr-inbox.js → background.js inboxApprove, 2026-12-30)
   KRX_RESEARCH.bind(host, state, draw);   // 연구내용 줄: 설정 페이지에서 계획서를 넣고 빼면 다시 그림, 복사 버튼
   KRX_STAFF_UI.bind(host, state, draw);   // 제목 줄 사업비 관리 화면(state.page): 과제 칩·연차 칩·기간, 예산 줄, 사람 표의 칸·✎ 폼·더하기·빼기, 초기화, rERP 조회(백그라운드 callService), 복사
 
@@ -197,7 +198,7 @@
       else if (act === 'section') {   // 본문 스위치 또는 헤더 칩(미청구/집행비율). 접힌 패널이면 펼친다
         ev.preventDefault(); state.section = KRX_RENDER.secOf(btn.dataset.section);
         if (state.section === 'sub-auto') state.page = '';
-        if (state.collapsed) { state.collapsed = false; safe(() => chrome.storage.local.set({ panelCollapsed: false })); }
+        state.collapsed = false;   // 이번 화면에서만 펼침 — 접힘 기억(panelCollapsed)은 제목 줄·∧ 로 직접 접고 펼 때만 바꾼다 (2026-12-29)
         safe(() => chrome.storage.local.set({ panelSection: state.section })); draw();
       }
       else if (act === 'claim') { if (ev.target.closest('a')) return; ev.preventDefault(); if (btn.dataset.href) window.open(btn.dataset.href, '_blank', 'noopener'); }

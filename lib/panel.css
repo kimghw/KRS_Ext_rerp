@@ -569,6 +569,16 @@ tr.krext-prep-over .krext-prep-drop { border-color: #4d8fe6; color: #245fbd; bac
 .krext-inbox-amt { margin-left: auto; font-weight: 700; white-space: nowrap; }
 .krext-inbox-cont { flex-basis: 100%; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .krext-inbox-op { font-style: normal; color: #b3261e; font-weight: 600; }   /* 보완요청 행의 결재의견 */
+/* 결재 칸을 눌러 펼친 받은 결재요청 목록 (lib/appr-inbox.js): 머리 줄(건수 · 결과 · 결재 바로가기) + 행마다 [결재] → 확인 줄 */
+.krext-ib-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 4px; border-bottom: 1px dashed #e1e6ee; font-size: 12px; }
+.krext-ib-note { flex: 1 1 120px; min-width: 0; color: #1e7b34; font-weight: 600; }
+.krext-ib-note.krext-err { color: #b3261e; }
+.krext-ib-go { display: inline-flex; align-items: center; margin-left: auto; white-space: nowrap; text-decoration: none !important; }
+.krext-ib-row { align-items: center; cursor: default; }
+.krext-ib-row:hover { background: #f7f9fc; }
+.krext-ib-acts { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.krext-ib-ask { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; padding: 2px 0; font-weight: 600; }
+.krext-ib-yes { border-color: #1a5fb4; background: #1a5fb4; color: #fff; }
 /* 연구내용 탭 (0.8.5, render.js researchSection · researchBody): 과제를 펼친 본문 — 개발목표·개발내용·성능목표·수행일정·연구활동비 세부사용계획 */
 .krext-rs-body { padding: 2px 8px 8px 24px; font-size: 12px; color: #333; }
 .krext-rs-sec { margin-top: 6px; }
