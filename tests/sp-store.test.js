@@ -751,6 +751,23 @@ await test('sweepWorkers: 지난 워커가 남긴 작업 창(…/_api/web/curren
   assert.deepStrictEqual(await SP.sweepWorkers({ chrome: { tabs: { query: async () => { throw new Error('x'); } } } }), { closed: 0 });
 });
 
+await test('작업 창 주소에 연 확장의 id(#krx=<id>)를 달고 sweepWorkers 는 제 id 가 달린 것만 닫는다 — 같은 크롬의 다른 확장(KRS WORKSPACE ↔ rERP)이 쓰고 있는 작업 창은 둔다', async () => {
+  const F = fakeSp({ folders: [RERP] });
+  const C = fakeChrome(F.fetch);
+  C.runtime = { id: 'rerpextensionid' };
+  const page = `${CFG.siteUrl}${SP.WORKER_PAGE}`;
+  const mine = C.addWindow([`${page}#krx=rerpextensionid`]);       // 지난 워커가 남긴 내 창
+  const theirs = C.addWindow([`${page}#krx=workspaceextensionid`]);   // 다른 확장이 지금 쓰는 창
+  const bare = C.addWindow([page]);                                   // 표식 없는 창(옛 판의 다른 확장)
+  const w = await SP.openWriter(CFG, { chrome: C });
+  assert.strictEqual(C.log.find((l) => l[0] === 'create')[3], `${page}#krx=rerpextensionid`, '여는 주소에 제 id');
+  assert.deepStrictEqual(await SP.sweepWorkers({ chrome: C }), { closed: 1 });
+  assert.ok(!C.windows_[mine.id], '내가 남긴 창은 닫는다');
+  assert.ok(C.windows_[theirs.id] && C.windows_[bare.id], '다른 확장의 작업 창은 둔다');
+  assert.ok(C.windows_[w.windowId], '살아 있는 writer 의 탭도 둔다');
+  await w.close();
+});
+
 await test('writer.modify: 없다고 보고 만들다가 동료가 먼저 만들었으면(add 400) 체크아웃 경로로 다시 — transform 이 그 글로 한 번 더 불린다', async () => {
   const F = fakeSp({ folders: [RERP], raceCreate: '{"v":1,"by":"동료"}' });
   const w = await SP.openWriter(CFG, { chrome: fakeChrome(F.fetch) });
