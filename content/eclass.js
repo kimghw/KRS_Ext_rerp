@@ -123,13 +123,13 @@
     if (want !== wantInline) { wantInline = want; place(); }
   }
 
-  const state = { mode: 'page', loading: true, data: null, fatal: null, collapsed: false, expanded: new Set(), prepRows: new Set() /* 청구 준비 줄을 연 거래(준비 키) — 거래 행 클릭으로 토글 (lib/prep.js prep-row) */, rndUrl: null, view: 'project', section: 'cards', version: '',
+  const state = { mode: 'page', loading: true, data: null, fatal: null, collapsed: true /* 페이지에서는 늘 접힌 채로 시작 — 펼친 것은 이 화면에서만 (2027-01-01 사용자 "rerp 는 탭에서 펼치지 말아줘") */, expanded: new Set(), prepRows: new Set() /* 청구 준비 줄을 연 거래(준비 키) — 거래 행 클릭으로 토글 (lib/prep.js prep-row) */, rndUrl: null, view: 'project', section: 'cards', version: '',
     plans: {}, planEdit: null, planDraft: null, planError: '' };   // 예상 비용 (lib/plan.js)
   await place();
   try { state.version = chrome.runtime.getManifest().version; } catch (e) {}
   try {
-    const local = await chrome.storage.local.get(['panelCollapsed', 'cache', 'panelView', 'panelSection']);
-    state.collapsed = !!local.panelCollapsed;
+    const local = await chrome.storage.local.get(['cache', 'panelView', 'panelSection']);
+    try { chrome.storage.local.remove('panelCollapsed').catch(() => {}); } catch (e) {}   // 전에 기억해 두던 접힘 — 이제 읽지 않는다 (2027-01-01: 늘 접힌 채로 시작)
     state.data = local.cache || null;
     state.view = local.panelView === 'card' ? 'card' : 'project';
     state.section = KRX_RENDER.secOf(local.panelSection);   // 카드미청구 · 과제집행비율 · 연구내용
@@ -191,14 +191,14 @@
       else if (act === 'git') { ev.preventDefault(); safe(() => { const m = self.KRX_GIT && KRX_GIT.act(state); return m ? chrome.runtime.sendMessage(m) : null; }); }   // 제목 줄 업데이트 단추(lib/gitsync.js): 새 커밋이면 받기(gitPull) · 받은 뒤 ↻ 면 확장 다시 불러오기(gitReload) · 그 밖에는 다시 확인(gitCheck) (2026-10-23)
       else if (act === 'llm-prompt') { ev.preventDefault(); safe(() => KRX_RENDER.copyLlmPrompt(btn, state, 'eClass 패널 제목 줄')); }   // 제목 줄 B(브릿지) 아이콘(Help 서버가 없을 때만) → 연결 지침(lib/help-setup.js 의 설정 프롬프트)을 클립보드에, 잠깐 ✓ (2026-10-23 사용자 "B를 클릭하면 연결 지침을 복사하게 해줘")
       else if (act === 'help-start') { ev.preventDefault(); safe(() => KRX_RENDER.startHelp(state, draw)); }   // 제목 줄 [서버 실행](Help 서버가 없을 때만) → background.js helpStart (네이티브 호스트로 서버를 창 없이, 2026-11-27)
-      else if (act === 'toggle') { if (ev.target.closest('a')) return; ev.preventDefault(); state.collapsed = !state.collapsed; safe(() => chrome.storage.local.set({ panelCollapsed: state.collapsed })); draw(); }
+      else if (act === 'toggle') { if (ev.target.closest('a')) return; ev.preventDefault(); state.collapsed = !state.collapsed; draw(); }   // 이 화면에서만 — 기억하지 않는다: 다음에 열면 다시 접혀 있다 (2027-01-01)
       else if (act === 'bgt-all') { ev.preventDefault(); const k = btn.dataset.prj; if (!state.bgtAll) state.bgtAll = new Set(); if (state.bgtAll.has(k)) state.bgtAll.delete(k); else state.bgtAll.add(k); draw(); }   // 과제집행비율 표 머리글 톱니 — 설정에서 제외한 비목도 보이기 (lib/render.js budgetTable, 저장 안 함)
       else if (act === 'prj') { ev.preventDefault(); const k = btn.dataset.prj; if (state.expanded.has(k)) state.expanded.delete(k); else state.expanded.add(k); draw(); }
       else if (act === 'view') { ev.preventDefault(); state.view = btn.dataset.view === 'card' ? 'card' : 'project'; safe(() => chrome.storage.local.set({ panelView: state.view })); draw(); }
       else if (act === 'section') {   // 본문 스위치 또는 헤더 칩(미청구/집행비율). 접힌 패널이면 펼친다
         ev.preventDefault(); state.section = KRX_RENDER.secOf(btn.dataset.section);
         if (state.section === 'sub-auto') state.page = '';
-        state.collapsed = false;   // 이번 화면에서만 펼침 — 접힘 기억(panelCollapsed)은 제목 줄·∧ 로 직접 접고 펼 때만 바꾼다 (2026-12-29)
+        state.collapsed = false;   // 이번 화면에서만 펼침 (2026-12-29 — 2027-01-01 부터는 제목 줄·∧ 로 편 것도 이 화면에서만)
         safe(() => chrome.storage.local.set({ panelSection: state.section })); draw();
       }
       else if (act === 'claim') { if (ev.target.closest('a')) return; ev.preventDefault(); if (btn.dataset.href) window.open(btn.dataset.href, '_blank', 'noopener'); }
