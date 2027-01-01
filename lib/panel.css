@@ -31,10 +31,10 @@
 .krext-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #1f4e9c; color: #fff; position: sticky; top: 0; z-index: 1; flex-wrap: wrap; }
 .krext-title { font-weight: 700; font-size: 14px; white-space: nowrap; }
 .krext-updated { flex: 1; font-size: 11px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.krext-btn { display: inline-flex; align-items: center; justify-content: center; border: 1px solid rgba(255,255,255,.45); background: rgba(255,255,255,.12); color: #fff; border-radius: 7px; width: 26px; height: 24px; line-height: 20px; font-size: 14px; cursor: pointer; padding: 0; }
+.krext-btn { display: inline-flex; align-items: center; justify-content: center; border: 1px solid rgba(255,255,255,.45); background: rgba(255,255,255,.12); color: #fff; border-radius: 7px; width: 26px; height: 24px; line-height: 20px; font-family: inherit; font-size: 14px; cursor: pointer; padding: 0; }
 .krext-btn svg { display: block; width: 14px; height: 14px; }
-.krext-btn-m { font-weight: 700; font-size: 13px; line-height: 1; letter-spacing: .02em; }   /* 사업비 관리 — 글자 M (2026-10-19 사용자 "그냥 M 넣어줘") */
-.krext-btn-ai { font-weight: 700; font-size: 11px; line-height: 1; letter-spacing: .04em; }   /* 제목 줄 B(브릿지) — Help 서버(CLI)가 없을 때만 (lib/render.js llmSetupBtn); API 키로 연결돼 있으면 .krext-on, 아니면 흐림. 누르면 연결 지침 복사 — 잠깐 ✓ (2026-10-23) */
+.krext-btn-m, .krext-btn-ai { font-family: inherit; font-weight: 700; font-size: 13px; line-height: 1; letter-spacing: .02em; }   /* 제목 줄의 글자 단추 M · B 는 같은 글꼴·굵기·크기 (2027-01-01 사용자 "M이랑 B 폰트가 다르잖아" — 그 전엔 B 만 11px · 자간 .04em, 단추가 패널 글꼴을 물려받지 않았다). M = 사업비 관리 (2026-10-19 사용자 "그냥 M 넣어줘") */
+/* 제목 줄 B(브릿지) — Help 서버(CLI)가 없을 때만 (lib/render.js llmSetupBtn); API 키로 연결돼 있으면 .krext-on, 아니면 흐림. 누르면 연결 지침 복사 — 잠깐 ✓ (2026-10-23) */
 .krext-btn-ai:not(.krext-on) { opacity: .6; border-style: dashed; }   /* 글자 B 는 문제가 있을 때만 보임 — 흐린 점선 = 서버 꺼짐·상태 모름 (2026-12-30) */
 .krext-head .krext-btn.krext-btn-ai.krext-btn-login { opacity: 1; border: 1px solid #b3261e; background: #d93025; color: #fff; }   /* 붉은 B = Claude 로그인 필요 */
 .krext-btn.krext-spin svg { animation: krext-spin 1s linear infinite; }
