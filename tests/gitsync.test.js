@@ -1,6 +1,6 @@
 /* GitHub 새 커밋 확인·받기 테스트 — 서버 쪽(help-server/gitsync.js)과 확장 쪽(lib/gitsync.js).
  * 앞부분은 임시 폴더에 진짜 저장소를 만든다 — GitHub 대신 맨 저장소(origin) 하나와 그것을 받은 둘(here = 확장 폴더, there = 다른 PC).
- * there 에서 올린 커밋을 here 가 알아보는지, 빨리 감기로만 받는지(겹침·갈라짐은 거절), 받은 뒤 확장 다시 불러오기·서버 다시 띄우기가 필요한지를 본다.
+ * there 에서 올린 커밋을 here 가 알아보는지, 빨리 감기로 받는지, 이 폴더와 맞지 않으면(겹침·갈라짐) GitHub 쪽에 맞추고 여기 것을 남겨 두는지, 받은 뒤 확장 다시 불러오기·서버 다시 띄우기가 필요한지를 본다.
  * 뒷부분은 확장 쪽 — 상태에 따른 단추 모양(view·button·act), 백그라운드의 확인(check: 10분 캐시·저장소)·받기(pull: busy → 받기 완료 ✓(reload 표시와 함께일 수도) / 실패 → pullError). chrome·fetch 는 가짜.
  * 실행: node tests/gitsync.test.js */
 globalThis.self = globalThis;
@@ -52,12 +52,10 @@ test('서버: 다른 곳에서 올린 커밋을 받아 와서 센다 — 한글 
   assert.ok(/^[0-9a-f]{7,}$/.test(s.commits[0].hash)); assert.strictEqual(s.commits[0].author, '시험');
   assert.deepStrictEqual(s.overlap, []); assert.strictEqual(s.dirty, 0);
 });
-test('서버: 고치고 있는 파일이 받을 커밋과 겹치면 overlap 에 들고, pull 은 거절한다(고치던 것은 그대로)', async () => {
+test('서버: 고치고 있는 파일이 받을 커밋과 겹치면 overlap 에 든다(확인은 아무것도 건드리지 않는다)', async () => {
   write(here, 'lib/render.js', '내가 고치는 중\n');
   const s = await G.gitStatus({ git, fetch: false });
   assert.deepStrictEqual(s.overlap, ['lib/render.js']); assert.strictEqual(s.dirty, 1);
-  const p = await G.gitPull({ git });
-  assert.strictEqual(p.ok, false); assert.ok(/고치고 있는 파일과 겹쳐/.test(p.error), p.error);
   assert.strictEqual(fs.readFileSync(path.join(here, 'lib/render.js'), 'utf8'), '내가 고치는 중\n');
   sh(here, 'checkout', '--', 'lib/render.js');
 });
@@ -66,6 +64,7 @@ test('서버: 빨리 감기로 받는다 — 받은 커밋 수·바뀐 파일, �
   assert.strictEqual(p.ok, true); assert.strictEqual(p.pulled, 2);
   assert.deepStrictEqual(p.files.sort(), ['README.md', 'lib/render.js']); assert.strictEqual(p.fileCount, 2);
   assert.strictEqual(p.reload, true); assert.strictEqual(p.server, false); assert.strictEqual(p.deps, false);
+  assert.deepStrictEqual([p.mode, p.ahead, p.kept], ['ff', 0, {}]);
   assert.ok(/^[0-9a-f]{7}$/.test(p.from) && /^[0-9a-f]{7}$/.test(p.to) && p.from !== p.to);
   const s = await G.gitStatus({ git, fetch: false });
   assert.strictEqual(s.behind, 0);
@@ -89,15 +88,61 @@ test('서버: 문서만 바뀐 커밋은 reload 가 아니고, help-server 코�
   p = await G.gitPull({ git, loaded: new Set(['lib/classify-core.js']) });
   assert.deepStrictEqual([p.pulled, p.reload, p.server], [1, true, true]);   // 확장도 읽고(reload) 서버도 require(server)
 });
-test('서버: 여기에만 있는 커밋이 있으면 갈라짐(ahead) — pull 은 거절', async () => {
+/* 이 폴더와 맞지 않으면 GitHub 쪽에 맞춘다 (2027-01-01 사용자 "동기가 늦었는데 현재 프로젝트랑 맞지 않은 경우 원격지에 맞도록 해줘") */
+test('서버: 여기에만 있는 커밋이 있으면 갈라짐(ahead) — 그 커밋을 받은 것 위에 다시 얹는다(병합 커밋 없음), 고치던 것도 그대로', async () => {
   commit(here, 'lib/plan.js', 'mine\n', '여기서만');
   commit(there, 'lib/pay.js', 'theirs\n', '저기서만');
   sh(there, 'push', '-q');
   const s = await G.gitStatus({ git });
   assert.strictEqual(s.ahead, 1); assert.strictEqual(s.behind, 1);
+  write(here, 'README.md', '# 여기서 고치는 중\n');
   const p = await G.gitPull({ git });
-  assert.strictEqual(p.ok, false); assert.ok(/빨리 감기로 받을 수 없습니다/.test(p.error), p.error);
+  assert.deepStrictEqual([p.ok, p.pulled, p.mode, p.ahead, p.kept, p.files], [true, 1, 'rebase', 1, {}, ['lib/pay.js']]);
+  assert.strictEqual(sh(here, 'rev-parse', 'HEAD~1'), sh(here, 'rev-parse', '@{u}'), '받은 것 바로 위에 얹히지 않았다');
+  assert.strictEqual(sh(here, 'log', '-1', '--format=%s'), '여기서만'); assert.strictEqual(sh(here, 'rev-list', '--merges', '--count', 'HEAD'), '0');
+  assert.strictEqual(fs.readFileSync(path.join(here, 'README.md'), 'utf8'), '# 여기서 고치는 중\n'); assert.strictEqual(sh(here, 'stash', 'list'), '');
+  const s2 = await G.gitStatus({ git, fetch: false });
+  assert.deepStrictEqual([s2.ahead, s2.behind], [1, 0]);
+  sh(here, 'checkout', '--', 'README.md');
   sh(here, 'reset', '-q', '--hard', 'origin/main');
+});
+test('서버: 다시 얹다가 부딪치면 GitHub 쪽으로 맞추고, 여기에만 있던 커밋은 가지로 남긴다', async () => {
+  commit(here, 'lib/plan.js', '여기 커밋\n', '계획 여기서');
+  commit(there, 'lib/plan.js', '저기 커밋\n', '계획 저기서');
+  sh(there, 'push', '-q');
+  const mine = sh(here, 'rev-parse', 'HEAD');
+  const p = await G.gitPull({ git, now: () => new Date(2027, 0, 1, 9, 31, 0) });
+  assert.deepStrictEqual([p.ok, p.pulled, p.mode, p.ahead, p.kept], [true, 1, 'reset', 0, { branch: 'gitsync/20270101-093100' }]);
+  assert.strictEqual(sh(here, 'rev-parse', 'HEAD'), sh(here, 'rev-parse', '@{u}')); assert.strictEqual(sh(here, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+  assert.strictEqual(sh(here, 'rev-parse', 'gitsync/20270101-093100'), mine, '여기에만 있던 커밋이 가지에 없다');
+  assert.strictEqual(fs.readFileSync(path.join(here, 'lib/plan.js'), 'utf8'), '저기 커밋\n');
+  assert.ok(!fs.existsSync(path.join(here, '.git', 'rebase-merge')) && !fs.existsSync(path.join(here, '.git', 'rebase-apply')), '다시 얹기가 끝나지 않았다');
+  const s = await G.gitStatus({ git, fetch: false });
+  assert.deepStrictEqual([s.ahead, s.behind, s.dirty], [0, 0, 0]);
+  sh(here, 'branch', '-q', '-D', 'gitsync/20270101-093100');
+});
+test('서버: 고치던 파일이 겹쳐도 줄이 부딪치지 않으면 받은 뒤 다시 얹고, 부딪치면 그 파일은 받은 것으로 두고 고치던 것은 stash 에 남긴다', async () => {
+  commit(there, 'lib/notes.js', '하나\n둘\n셋\n넷\n다섯\n', '노트');
+  sh(there, 'push', '-q');
+  await G.gitPull({ git });
+  commit(there, 'lib/notes.js', '하나 저기\n둘\n셋\n넷\n다섯\n', '노트 앞');
+  sh(there, 'push', '-q');
+  write(here, 'lib/notes.js', '하나\n둘\n셋\n넷\n다섯 여기\n');
+  let p = await G.gitPull({ git });
+  assert.deepStrictEqual([p.ok, p.pulled, p.mode, p.kept], [true, 1, 'ff', {}]);
+  assert.strictEqual(fs.readFileSync(path.join(here, 'lib/notes.js'), 'utf8'), '하나 저기\n둘\n셋\n넷\n다섯 여기\n'); assert.strictEqual(sh(here, 'stash', 'list'), '');
+  commit(there, 'lib/notes.js', '하나 저기\n둘\n셋\n넷\n다섯 저기\n', '노트 끝');
+  sh(there, 'push', '-q');
+  write(here, 'README.md', '# 여기서 고치는 중\n');
+  p = await G.gitPull({ git, now: () => new Date(2027, 0, 1, 9, 30, 5) });
+  assert.deepStrictEqual([p.ok, p.pulled, p.mode, p.ahead, p.kept], [true, 1, 'ff', 0, { stash: 'git 단추 20270101-093005', files: ['lib/notes.js'] }]);
+  assert.strictEqual(sh(here, 'rev-parse', 'HEAD'), sh(here, 'rev-parse', '@{u}'));
+  assert.strictEqual(fs.readFileSync(path.join(here, 'lib/notes.js'), 'utf8'), '하나 저기\n둘\n셋\n넷\n다섯 저기\n');
+  assert.strictEqual(fs.readFileSync(path.join(here, 'README.md'), 'utf8'), '# 여기서 고치는 중\n', '부딪치지 않은 파일은 고치던 대로');
+  assert.ok(/^stash@\{0\}: On main: git 단추 20270101-093005$/.test(sh(here, 'stash', 'list')), sh(here, 'stash', 'list'));
+  assert.ok(/\+다섯 여기/.test(sh(here, 'stash', 'show', '-p', 'stash@{0}')));
+  assert.strictEqual(sh(here, 'diff', '--name-only', '--diff-filter=U'), ''); assert.strictEqual(sh(here, 'diff', '--cached', '--name-only'), '');
+  sh(here, 'checkout', '--', 'README.md'); sh(here, 'stash', 'drop', '-q');
 });
 test('서버: classify 규칙 — 확장 파일·서버 파일·package.json', () => {
   assert.deepStrictEqual(G.classify(['lib/render.js'], []), { reload: true, server: false, deps: false });
@@ -179,13 +224,14 @@ test('확장: 상태가 없거나 서버가 닿지 않으면 단추가 없고, �
   assert.ok(h.includes('새 커밋 3개') && h.includes('abc1234 패널 고침') && h.includes('고치고 있는 파일 1개는 그대로'), h);
   assert.ok(!h.includes('disabled'));
 });
-test('확장: 겹침·갈라짐은 흐린 단추(누르면 다시 확인), 받는 중은 깜박이는 단추(눌러도 아무것도), 받은 뒤는 초록 ✓ 받기 완료(누르면 다시 불러오기)', () => {
+test('확장: 겹침·갈라짐은 빨간 귀퉁이 수(누르면 GitHub 쪽에 맞춰 받기), 받는 중은 깜박이는 단추(눌러도 아무것도), 받은 뒤는 초록 ✓ 받기 완료(누르면 다시 불러오기)', () => {
   const blocked = { git: { ok: true, behind: 1, ahead: 0, upstream: 'origin/main', commits: [], overlap: ['lib/render.js'] } };
   assert.strictEqual(K.view(blocked.git).mode, 'blocked'); assert.ok(K.button(blocked).includes('krext-git-blocked'));
-  assert.ok(K.view(blocked.git).title.includes('고치고 있는 파일과 겹쳐 지금은 받을 수 없습니다(lib/render.js)'));
-  assert.deepStrictEqual(K.act(blocked), { type: 'gitCheck', force: true });
+  assert.ok(K.view(blocked.git).title.includes('새 커밋 1개 — 누르면 GitHub 쪽에 맞춥니다') && K.view(blocked.git).title.includes('받을 커밋과 겹칩니다(lib/render.js)') && K.view(blocked.git).title.includes('git stash 에 남깁니다'), K.view(blocked.git).title);
+  assert.deepStrictEqual(K.act(blocked), { type: 'gitPull' });   // 2027-01-01: 맞지 않아도 누르면 받는다(서버가 GitHub 쪽에 맞춤)
   const div = { git: { ok: true, behind: 1, ahead: 1, upstream: 'origin/main', commits: [] } };
-  assert.strictEqual(K.view(div.git).mode, 'diverged'); assert.deepStrictEqual(K.act(div), { type: 'gitCheck', force: true });
+  assert.strictEqual(K.view(div.git).mode, 'diverged'); assert.deepStrictEqual(K.act(div), { type: 'gitPull' });
+  assert.ok(K.view(div.git).title.includes('여기에만 있는 커밋 1개는 받은 것 위에 다시 얹습니다 — 부딪치면 GitHub 쪽으로 맞추고 그 커밋은 가지(gitsync/…)로 남깁니다'), K.view(div.git).title);
   const busy = { git: { ok: true, behind: 1, busy: 'pull' } };
   assert.strictEqual(K.view(busy.git).mode, 'busy'); assert.ok(K.button(busy).includes('disabled') && K.button(busy).includes('krext-git-busy')); assert.strictEqual(K.act(busy), null);
   assert.strictEqual(K.view({ ok: true, busy: 'check' }).title, 'GitHub 새 커밋 확인 중…');
@@ -218,6 +264,10 @@ test('확장: 받은 결과의 말', () => {
   assert.strictEqual(s.reload, true);
   assert.strictEqual(s.text, 'GitHub 에서 커밋 2개를 받았습니다(aaaaaaa → bbbbbbb, 파일 3개) — 확장을 곧 저절로 다시 불러옵니다(패널이 닫힙니다 · 청구서 작성 중이면 끝난 뒤, 기다리기 싫으면 ✓ 를 누름). Help 서버는 하던 일(채팅·분류·찾아오기)을 마치면 스스로 다시 뜹니다. package.json 이 바뀌었습니다 — 저장소 폴더에서 npm install 을 돌리세요.');
   assert.strictEqual(K.said({ ok: true, pulled: 1, from: 'a', to: 'b', fileCount: 1, reload: false, server: true, restart: 'now' }).text, 'GitHub 에서 커밋 1개를 받았습니다(a → b, 파일 1개). Help 서버는 스스로 다시 뜹니다.');
+  // 이 폴더와 맞지 않아 GitHub 쪽에 맞춘 것 — 여기 것을 어디에 남겼는지 (2027-01-01)
+  assert.strictEqual(K.said({ ok: true, pulled: 1, from: 'a', to: 'b', fileCount: 1, reload: false, mode: 'rebase', ahead: 2, kept: {} }).text, 'GitHub 에서 커밋 1개를 받았습니다(a → b, 파일 1개). 여기에만 있던 커밋 2개는 받은 것 위에 다시 얹었습니다.');
+  assert.ok(K.said({ ok: true, pulled: 1, from: 'a', to: 'b', fileCount: 1, mode: 'reset', kept: { branch: 'gitsync/20270101-093100' } }).text.endsWith('여기에만 있던 커밋은 받은 것과 부딪쳐 GitHub 쪽으로 맞췄습니다 — 그 커밋은 가지 gitsync/20270101-093100 에 남겨 두었습니다.'));
+  assert.ok(K.said({ ok: true, pulled: 1, from: 'a', to: 'b', fileCount: 1, mode: 'ff', kept: { stash: 'git 단추 20270101-093005', files: ['lib/a.js'] } }).text.endsWith('고치던 것 가운데 부딪친 파일(lib/a.js)은 받은 것으로 두었습니다 — 고치던 것은 git stash(git 단추 20270101-093005)에 남겨 두었습니다.'));
   // 설정 gitAutoReload 끔: 저절로 다시 불러오지 않으므로 "누르면" 말 (2026-11-27)
   assert.strictEqual(K.said({ ok: true, pulled: 1, from: 'a', to: 'b', fileCount: 1, reload: true }, { auto: false }).text, 'GitHub 에서 커밋 1개를 받았습니다(a → b, 파일 1개) — 단추를 한 번 더 누르면 확장을 다시 불러옵니다(패널이 닫힙니다).');
 });

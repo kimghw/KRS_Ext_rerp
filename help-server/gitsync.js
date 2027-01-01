@@ -2,7 +2,9 @@
  * kr_ext_workspace 의 native/gitsync.mjs(네이티브 메시징 다리)와 같은 일을 이 저장소에서는 Help 서버가 한다 — 브라우저 확장은 git 을 띄울 수 없다.
  * 확장이 git 에 넘기는 값은 없다. 할 수 있는 일은 둘뿐이고 명령도 여기 고정돼 있다.
  *  - gitStatus: 받아 오기(fetch)를 한 뒤 올라간 곳(upstream)보다 몇 커밋 뒤졌는지·앞섰는지, 새 커밋의 줄, 고치고 있는 파일과 겹치는 것
- *  - gitPull: 빨리 감기로만 받는다(pull --ff-only --no-rebase). 갈라졌거나 고치고 있는 파일과 겹치면 git 이 거절하고 그 까닭을 돌려준다 — 고치던 것을 덮거나 병합 커밋을 만들지 않는다.
+ *  - gitPull: 보통은 빨리 감기로 받는다(fetch 뒤 merge --ff-only). 이 폴더와 맞지 않아도 받는다 — GitHub 쪽에 맞춘다(2027-01-01 사용자 "동기가 늦었는데 현재 프로젝트랑 맞지 않은 경우 원격지에 맞도록"):
+ *    여기에만 있는 커밋(갈라짐)은 받은 것 위에 다시 얹고(rebase), 부딪치면 그 커밋을 가지(gitsync/<때>)로 남기고 올라간 곳으로 맞춘다(reset --hard).
+ *    고치고 있는 파일이 받을 커밋과 겹치면 잠시 치웠다가(stash) 받은 뒤 다시 얹고, 줄이 부딪치면 그 파일은 받은 것으로 두고 고치던 것은 git stash 에 남긴다. 병합 커밋은 만들지 않고 올리기(push)도 하지 않는다.
  *    받은 파일로 확장을 다시 불러와야 하는지(reload — 확장이 읽는 파일), 서버를 다시 띄워야 하는지(server — help-server/·site-fetch/ 의 코드와 서버가 require 한 lib/)를 가른다.
  * 서버에는 창이 없어 git 이 비밀번호를 물으면 답할 사람이 없다 — 묻지 않고 실패하게 한다(GIT_TERMINAL_PROMPT·GCM_INTERACTIVE). 테스트: node tests/gitsync.test.js (임시 저장소로). */
 'use strict';
@@ -48,6 +50,7 @@ function gitError(err) {
     return `고치고 있는 파일과 겹쳐 받지 않았습니다${files.length ? `(${files.slice(0, 5).join(', ')}${files.length > 5 ? ` 외 ${files.length - 5}개` : ''})` : ''} — 커밋하거나 치운 뒤 다시 누르세요.`;
   }
   if (/not possible to fast-forward|diverg/i.test(s)) return '여기에만 있는 커밋이 있어 빨리 감기로 받을 수 없습니다 — 터미널에서 직접 pull 하세요.';
+  if (/untracked working tree files would be overwritten/i.test(s)) return '받을 커밋이 만드는 파일이 이 폴더에 이미 있어(깃에 없는 파일) 받지 않았습니다 — 그 파일을 옮기거나 지운 뒤 다시 누르세요.';
   if (/authentication failed|could not read username|terminal prompts disabled|permission denied/i.test(s)) return 'GitHub 인증이 필요합니다 — 터미널에서 한 번 git pull 해 로그인해 두세요.';
   if (/could not resolve host|unable to access|failed to connect|timed out|끝나지 않았습니다/i.test(s)) return 'GitHub 에 닿지 못했습니다(네트워크).';
   if (/index\.lock|another git process/i.test(s)) return '다른 git 작업이 돌고 있습니다 — 잠시 뒤 다시 누르세요.';
@@ -108,25 +111,91 @@ async function gitStatus({ git = runGit, fetch = true } = {}) {
   );
 }
 
+const pad2 = (n) => String(n).padStart(2, '0');
+/** 남겨 두는 가지·stash 의 이름에 쓰는 때 — 20270101-093005 */
+const stampOf = (d) => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+
 /**
- * 빨리 감기로만 받는다. 받은 커밋 수와 바뀐 파일, 확장을 다시 불러와야 하는지(reload) · 서버를 다시 띄워야 하는지(server) · package.json 이 바뀌었는지(deps)를 돌려준다.
- * @param {{git?: Function, loaded?: string[]|Set<string>}} [o] loaded — 서버 프로세스가 require 한 파일(저장소 상대 경로)
- * @returns {Promise<{ok: true, from: string, to: string, pulled: number, files: string[], fileCount: number, reload: boolean, server: boolean, deps: boolean}
- *   | {ok: false, error: string}>}
+ * 받아 오기 뒤 올라간 곳에 맞춘다. 받은 커밋 수와 바뀐 파일, 확장을 다시 불러와야 하는지(reload) · 서버를 다시 띄워야 하는지(server) · package.json 이 바뀌었는지(deps),
+ * 어떻게 받았는지(mode)와 남겨 둔 것(kept)을 돌려준다 (kr_ext_workspace 의 native/gitsync.mjs gitPull 과 같은 차례).
+ *  - ff: 빨리 감기. 고치고 있는 파일이 받을 커밋과 겹치면 잠시 치웠다가(stash) 받은 뒤 다시 얹는다.
+ *  - rebase: 여기에만 있는 커밋이 있어 갈라졌다 — 그 커밋을 받은 것 위에 다시 얹었다(ahead 는 그 수. 올리지는 않는다).
+ *  - reset: 다시 얹다가 부딪쳤다 — 올라간 곳으로 맞추고 여기에만 있던 커밋은 가지 kept.branch 로 남겼다.
+ *  고치던 줄이 받은 것과 부딪치면 그 파일은 받은 것으로 두고 고치던 것 전부를 git stash 에 남긴다(kept.stash 는 그 이름, kept.files 는 부딪친 파일).
+ * @param {{git?: Function, loaded?: string[]|Set<string>, now?: Function}} [o] loaded — 서버 프로세스가 require 한 파일(저장소 상대 경로) · now — 테스트
+ * @returns {Promise<{ok: true, from: string, to: string, pulled: number, files: string[], fileCount: number, reload: boolean, server: boolean, deps: boolean,
+ *   mode: 'ff'|'rebase'|'reset', ahead: number, kept: {branch?: string, stash?: string, files?: string[]}} | {ok: false, error: string}>}
  */
-async function gitPull({ git = runGit, loaded = [] } = {}) {
+async function gitPull({ git = runGit, loaded = [], now = () => new Date() } = {}) {
   const before = await git(['rev-parse', 'HEAD']);
   if (before.code !== 0) return { ok: false, error: `git 저장소가 아닙니다 — ${gitError(before.err)}` };
-  // --no-rebase: 사용자 설정(pull.rebase)이 무엇이든 빨리 감기만 한다.
-  const pulled = await git(['pull', '--ff-only', '--no-rebase', '--quiet'], { timeoutMs: 60000 });
-  if (pulled.code !== 0) return { ok: false, error: gitError(pulled.err) };
+  const fetched = await git(['fetch', '--quiet'], { timeoutMs: 60000 });
+  if (fetched.code !== 0) return { ok: false, error: gitError(fetched.err) };
+  const count = await git(['rev-list', '--left-right', '--count', 'HEAD...@{u}']);
+  const [ahead, behind] = count.out.split(/\s+/).map(Number);
+  if (count.code !== 0 || !Number.isFinite(ahead) || !Number.isFinite(behind)) return { ok: false, error: `비교하지 못했습니다 — ${gitError(count.err)}` };
+  const kept = {};
+  let mode = 'ff';
+  let left = 0;   // 받은 뒤에도 여기에만 있는 커밋 수
+  if (behind) {
+    const mine = lines(await git(['diff', '--name-only', 'HEAD']));
+    const incoming = lines(await git(['diff', '--name-only', 'HEAD...@{u}']));
+    const overlap = incoming.filter((f) => mine.includes(f));
+    if (!ahead && !overlap.length) {
+      // pull 대신 merge: 사용자 설정(pull.rebase)이 무엇이든 빨리 감기만 하고, 방금 본 올라간 곳까지만 받는다.
+      const pulled = await git(['merge', '--ff-only', '--quiet', '@{u}'], { timeoutMs: 60000 });
+      if (pulled.code !== 0) return { ok: false, error: gitError(pulled.err || pulled.out) };
+    } else {
+      // 이 폴더와 맞지 않는다(갈라짐 · 고치던 파일이 겹침) — 올라간 곳에 맞춘다. 고치던 것과 여기에만 있던 커밋은 남겨 둔다.
+      const stamp = stampOf(now());
+      const stashName = `git 단추 ${stamp}`;
+      if (mine.length) {
+        const put = await git(['stash', 'push', '--quiet', '-m', stashName]);
+        if (put.code !== 0) return { ok: false, error: `고치던 것을 치워 두지 못해 받지 않았습니다 — ${gitError(put.err || put.out)}` };
+      }
+      /** 받지 못했을 때 — 치워 둔 것을 되돌려 놓고 그 까닭을 돌려준다 */
+      const giveUp = async (why) => {
+        if (mine.length) await git(['stash', 'pop', '--quiet']);
+        return { ok: false, error: why };
+      };
+      if (ahead) {
+        const rebased = await git(['rebase', '--quiet', '@{u}'], { timeoutMs: 90000 });
+        if (rebased.code === 0) { mode = 'rebase'; left = ahead; }
+        else {
+          await git(['rebase', '--abort']);
+          const branch = `gitsync/${stamp}`;
+          const saved = await git(['branch', branch, before.out]);
+          if (saved.code !== 0) return giveUp(`여기에만 있는 커밋을 남겨 두지 못해 받지 않았습니다 — ${gitError(saved.err || saved.out)}`);
+          const reset = await git(['reset', '--hard', '--quiet', '@{u}'], { timeoutMs: 60000 });
+          if (reset.code !== 0) { await git(['branch', '-D', branch]); return giveUp(gitError(reset.err || reset.out)); }
+          mode = 'reset';
+          kept.branch = branch;
+        }
+      } else {
+        const pulled = await git(['merge', '--ff-only', '--quiet', '@{u}'], { timeoutMs: 60000 });
+        if (pulled.code !== 0) return giveUp(gitError(pulled.err || pulled.out));
+      }
+      if (mine.length) {
+        const back = await git(['stash', 'pop', '--quiet']);
+        if (back.code !== 0) {
+          // 부딪친 파일은 받은 것으로 두고, 부딪치지 않은 것은 고치던 대로 둔다. 부딪치면 git 이 stash 를 지우지 않으므로 고치던 것 전부가 거기 남는다.
+          const files = lines(await git(['diff', '--name-only', '--diff-filter=U']));
+          const fixed = files.length ? await git(['checkout', 'HEAD', '--', ...files]) : { code: 1 };
+          if (fixed.code !== 0) await git(['reset', '--hard', '--quiet', 'HEAD']);
+          else await git(['reset', '--quiet']);
+          kept.stash = stashName;
+          kept.files = (files.length && fixed.code === 0 ? files : mine).slice(0, FILES_MAX);
+        }
+      }
+    }
+  }
   const after = await git(['rev-parse', 'HEAD']);
   const moved = after.code === 0 && after.out !== before.out;
   const changed = moved ? lines(await git(['diff', '--name-only', before.out, after.out])) : [];
-  const n = moved ? Number((await git(['rev-list', '--count', `${before.out}..${after.out}`])).out) || 0 : 0;
   return Object.assign(
-    { ok: true, from: before.out.slice(0, 7), to: (after.out || before.out).slice(0, 7), pulled: n, files: changed.slice(0, FILES_MAX), fileCount: changed.length },
+    { ok: true, from: before.out.slice(0, 7), to: (after.out || before.out).slice(0, 7), pulled: moved ? behind : 0, files: changed.slice(0, FILES_MAX), fileCount: changed.length },
     classify(changed, loaded),
+    { mode, ahead: left, kept },
   );
 }
 
